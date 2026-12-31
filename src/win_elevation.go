@@ -11,13 +11,15 @@ import (
 )
 
 var (
-	advapi32                = syscall.NewLazyDLL("advapi32.dll")
-	shell32                 = syscall.NewLazyDLL("shell32.dll")
-	kernel32                = syscall.NewLazyDLL("kernel32.dll")
-	procOpenProcessToken    = advapi32.NewProc("OpenProcessToken")
-	procGetTokenInformation = advapi32.NewProc("GetTokenInformation")
-	procShellExecuteW       = shell32.NewProc("ShellExecuteW")
-	procCreateMutexW        = kernel32.NewProc("CreateMutexW")
+	advapi32                  = syscall.NewLazyDLL("advapi32.dll")
+	shell32                   = syscall.NewLazyDLL("shell32.dll")
+	kernel32                  = syscall.NewLazyDLL("kernel32.dll")
+	dnsapi                    = syscall.NewLazyDLL("dnsapi.dll")
+	procOpenProcessToken      = advapi32.NewProc("OpenProcessToken")
+	procGetTokenInformation   = advapi32.NewProc("GetTokenInformation")
+	procShellExecuteW         = shell32.NewProc("ShellExecuteW")
+	procCreateMutexW          = kernel32.NewProc("CreateMutexW")
+	procDnsFlushResolverCache = dnsapi.NewProc("DnsFlushResolverCache")
 )
 
 const (
@@ -142,4 +144,13 @@ func AcquireSingleInstance(name string) (syscall.Handle, bool, error) {
 		return syscall.Handle(r1), true, nil
 	}
 	return syscall.Handle(r1), false, nil
+}
+
+// FlushDNSCache flushes the Windows DNS resolver cache to prevent stale Fake-IP entries.
+func FlushDNSCache() bool {
+	if procDnsFlushResolverCache.Find() != nil {
+		return false
+	}
+	r1, _, _ := procDnsFlushResolverCache.Call()
+	return r1 != 0
 }

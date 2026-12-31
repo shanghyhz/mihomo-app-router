@@ -62,6 +62,7 @@ type FolderStat struct {
 type Settings struct {
 	Upstreams     []UpstreamConfig `json:"upstreams"`
 	LocalDNS      []string         `json:"local_dns"`
+	FakeIPFilter  []string         `json:"fake_ip_filter,omitempty"`
 	AutoStartCore bool             `json:"auto_start_core"`
 	UIPort        int              `json:"ui_port"`
 	Folders       []FolderRule     `json:"folders"`
@@ -69,6 +70,53 @@ type Settings struct {
 	// Migration-only fields for reading legacy v1 single-upstream settings.json.
 	LegacyUpstream  *UpstreamConfig `json:"upstream,omitempty"`
 	LegacyBlockQUIC *bool           `json:"block_quic,omitempty"`
+}
+
+// BuiltinFakeIPFilters returns a fresh slice of default domains excluded from Fake-IP.
+func BuiltinFakeIPFilters() []string {
+	return []string{
+		// Local / LAN / router / captive portal
+		"*.lan",
+		"*.local",
+		"*.localdomain",
+		"*.localhost",
+		"*.home.arpa",
+		"router.asus.com",
+		"localhost.ptlogin2.qq.com",
+		"+.msftconnecttest.com",
+		"+.msftncsi.com",
+		// NTP
+		"time.*.com",
+		"time.*.gov",
+		"time.*.edu.cn",
+		"time.*.apple.com",
+		"ntp.*.com",
+		"*.ntp.org.cn",
+		"+.pool.ntp.org",
+		// STUN / Lens
+		"stun.*.*",
+		"stun.*.*.*",
+		"+.stun.*.*",
+		"+.stun.*.*.*",
+		"+.stun.*.*.*.*",
+		"lens.l.google.com",
+		// Domestic music / streaming
+		"+.music.163.com",
+		"*.music.126.net",
+		"+.y.qq.com",
+		"+.music.tc.qq.com",
+		"aqqmusic.tc.qq.com",
+		"amobile.music.tc.qq.com",
+		"songsearch.kugou.com",
+		"trackercdn.kugou.com",
+		"*.kuwo.cn",
+		"+.music.migu.cn",
+		// Console / game network checks
+		"+.srv.nintendo.net",
+		"+.stun.playstation.net",
+		"xbox.*.microsoft.com",
+		"+.xboxlive.com",
+	}
 }
 
 var reservedPolicyNames = map[string]bool{
@@ -182,6 +230,22 @@ func NormalizeSettings(s Settings) Settings {
 		cleanDNS = append(cleanDNS, entry)
 	}
 	s.LocalDNS = cleanDNS
+
+	cleanFakeIPFilter := make([]string, 0, len(s.FakeIPFilter))
+	seenFakeIPFilter := make(map[string]bool)
+	for _, entry := range s.FakeIPFilter {
+		entry = strings.TrimSpace(entry)
+		if entry == "" || strings.ContainsAny(entry, "\r\n") {
+			continue
+		}
+		key := strings.ToLower(entry)
+		if seenFakeIPFilter[key] {
+			continue
+		}
+		seenFakeIPFilter[key] = true
+		cleanFakeIPFilter = append(cleanFakeIPFilter, entry)
+	}
+	s.FakeIPFilter = cleanFakeIPFilter
 
 	if s.UIPort <= 0 || s.UIPort > 65535 {
 		s.UIPort = d.UIPort
@@ -662,7 +726,7 @@ func GenerateMihomoYAML(s Settings, controllerAddr, dnsAddr, secret string) stri
 
 	b.WriteString("profile:\n")
 	b.WriteString("  store-selected: false\n")
-	b.WriteString("  store-fake-ip: false\n\n")
+	b.WriteString("  store-fake-ip: true\n\n")
 
 	b.WriteString("tun:\n")
 	b.WriteString("  enable: true\n")
@@ -752,25 +816,18 @@ func GenerateMihomoYAML(s Settings, controllerAddr, dnsAddr, secret string) stri
 	writeDNSList("direct-nameserver", effectiveDNS)
 	writeDNSList("proxy-server-nameserver", effectiveDNS)
 	b.WriteString("  fake-ip-filter:\n")
-	fakeIPFilters := []string{
-		"*.lan",
-		"*.local",
-		"localhost.ptlogin2.qq.com",
-		"+.msftconnecttest.com",
-		"+.msftncsi.com",
-		"time.*.com",
-		"time.*.gov",
-		"time.*.edu.cn",
-		"time.*.apple.com",
-		"ntp.*.com",
-		"stun.*.*",
-		"stun.*.*.*",
-		"+.stun.*.*",
-		"+.stun.*.*.*",
-		"+.stun.*.*.*.*",
-		"lens.l.google.com",
-	}
+	fakeIPFilters := BuiltinFakeIPFilters()
+	seenFilter := make(map[string]bool, len(fakeIPFilters)+len(s.FakeIPFilter))
 	for _, f := range fakeIPFilters {
+		seenFilter[strings.ToLower(f)] = true
+		fmt.Fprintf(&b, "    - %s\n", yamlSingleQuote(f))
+	}
+	for _, f := range s.FakeIPFilter {
+		key := strings.ToLower(f)
+		if seenFilter[key] {
+			continue
+		}
+		seenFilter[key] = true
 		fmt.Fprintf(&b, "    - %s\n", yamlSingleQuote(f))
 	}
 	b.WriteString("\n")

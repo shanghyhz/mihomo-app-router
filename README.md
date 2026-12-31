@@ -132,9 +132,11 @@ dns_port=1053
 | **启用 UDP (SOCKS5)** | 允许通过 SOCKS5 转发 UDP 流量（如联机游戏、语音等）。仅对 SOCKS5 协议有效。 |
 | **拦截 UDP 443 (QUIC 回退 TCP)** | 仅拒绝发往 UDP 443 的 QUIC / HTTP3 流量，促使客户端自动回退到更稳定的 TCP 443（HTTPS），**不影响其他端口的 UDP 转发**。 |
 
-### 全局直连 DNS
+### 全局直连 DNS 与 Fake-IP 过滤
 - **留空（默认）**：生成配置时 `nameserver`、`direct-nameserver`、`proxy-server-nameserver` 均使用 `system`（跟随 Windows 网卡 DNS）；`default-nameserver` 保留纯 IP 引导地址。
 - **自定义**：填入一个或多个 DNS 地址（逗号分隔），未命中代理目录的域名将通过这些地址解析。
+- **Fake-IP 持久化与缓存清理**：默认启用 `profile.store-fake-ip: true`（映射持久化在 `config/cache.db`），并在停止或重启内核时自动刷新 Windows DNS 缓存，减少陈旧 Fake-IP 导致的直连软件卡顿。
+- **Fake-IP 过滤列表**：内置局域网、NTP、STUN 及常见国内音乐流媒体域名（可在面板折叠展开查看）；如需为特定域名直接返回真实 IP，可在「自定义 Fake-IP 过滤域名」文本框中按行或逗号追加，保存应用后自动去重合并。
 - 注意：使用 `system` 时，请确保物理网卡的 DNS 没有指向 `127.0.0.1`，以免造成解析回环。
 
 ### 命令行参数

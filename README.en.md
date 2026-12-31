@@ -142,10 +142,12 @@ If a specified port is already taken, an available local port is automatically s
 | **Enable UDP (SOCKS5)** | Allow UDP forwarding through SOCKS5, for example for online games or voice applications. Applies only to SOCKS5 policies. |
 | **Block UDP 443 (QUIC → TCP Fallback)** | Block QUIC/HTTP3 traffic on UDP port 443 so clients can fall back to TCP 443 (HTTPS). **UDP traffic on other ports is unaffected.** |
 
-### Global Direct DNS
+### Global Direct DNS & Fake-IP Filter
 
 - **Empty (default):** Generated `nameserver`, `direct-nameserver`, and `proxy-server-nameserver` settings use `system`, following the Windows network adapter's DNS configuration. `default-nameserver` retains IP-address-only bootstrap resolvers.
 - **Custom:** Enter one or more comma-separated DNS server addresses. Domains used by applications that do not match a proxy rule will resolve through these servers.
+- **Fake-IP persistence and DNS cache flush:** `profile.store-fake-ip: true` is enabled by default (stored in `config/cache.db`), and stopping or restarting the core automatically flushes the Windows DNS resolver cache to reduce stale Fake-IP issues.
+- **Fake-IP filter list:** Ships with built-in exclusions for LAN, NTP, STUN, and common domestic music/streaming domains (viewable in a collapsible panel). You can append custom domains in the **Custom Fake-IP Filter** box (one per line or comma-separated) to return real IPs directly; entries are deduplicated case-insensitively on save.
 - **Important:** When using `system`, make sure your physical network adapter's DNS does not point to `127.0.0.1`; otherwise, a DNS loop may occur.
 
 ### Command-Line Options

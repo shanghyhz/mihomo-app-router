@@ -120,7 +120,8 @@ func (ws *WebServer) handleState(w http.ResponseWriter, r *http.Request) {
 		"baseDir":            ws.baseDir,
 		"coreDir":            ws.core.CoreDir(),
 		"uiPort":             activePort,
-		"launcherConfigFile": `config\launcher.ini`,
+		"launcherConfigFile":   `config\launcher.ini`,
+		"builtinFakeIPFilters": BuiltinFakeIPFilters(),
 	})
 }
 

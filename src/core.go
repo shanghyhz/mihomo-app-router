@@ -313,7 +313,7 @@ func (m *CoreManager) Start(s Settings) error {
 
 	enabledFolders := 0
 	for _, f := range s.Folders {
-		if f.Enabled && NormalizeFolderPath(f.Path) != "" {
+		if f.Enabled && NormalizeRulePath(f.Path) != "" {
 			enabledFolders++
 		}
 	}
@@ -456,6 +456,9 @@ func (m *CoreManager) Stop() error {
 		case <-exitedCh:
 		case <-time.After(3 * time.Second):
 		}
+	}
+	if FlushDNSCache() {
+		m.appendLog("[launcher] 已刷新 Windows 系统 DNS 缓存")
 	}
 	return nil
 }

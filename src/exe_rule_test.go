@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -442,4 +443,109 @@ func TestCreateTopmostDialogOwner(t *testing.T) {
 	if got&wantMask != wantMask {
 		t.Fatalf("owner exStyle = 0x%x, expected flags 0x%x to be set", got, wantMask)
 	}
+}
+
+func TestFakeIPStoreAndCustomFilterYAML(t *testing.T) {
+	s := DefaultSettings()
+	s.FakeIPFilter = []string{
+		" +.example.com ",
+		"*.corp.local",
+		"+.EXAMPLE.COM",
+		"+.music.163.com",
+		"bad\nline.example",
+		"",
+	}
+	norm := NormalizeSettings(s)
+	if len(norm.FakeIPFilter) != 3 {
+		t.Fatalf("expected 3 normalized custom filters, got %v", norm.FakeIPFilter)
+	}
+	if norm.FakeIPFilter[0] != "+.example.com" || norm.FakeIPFilter[1] != "*.corp.local" || norm.FakeIPFilter[2] != "+.music.163.com" {
+		t.Fatalf("unexpected normalized custom filters: %v", norm.FakeIPFilter)
+	}
+
+	yml := GenerateMihomoYAML(norm, "127.0.0.1:19090", "127.0.0.1:1053", "secret")
+	if !strings.Contains(yml, "store-fake-ip: true") {
+		t.Fatalf("expected store-fake-ip: true in YAML:\n%s", yml)
+	}
+	for _, want := range []string{
+		"- '+.music.163.com'",
+		"- '*.music.126.net'",
+		"- '+.y.qq.com'",
+		"- '+.example.com'",
+		"- '*.corp.local'",
+	} {
+		if !strings.Contains(yml, want) {
+			t.Fatalf("expected %s in YAML:\n%s", want, yml)
+		}
+	}
+	if count := strings.Count(yml, "'+.music.163.com'"); count != 1 {
+		t.Fatalf("expected '+.music.163.com' to appear once (deduped against built-in), got %d", count)
+	}
+
+	// Test POST /api/settings persists fake_ip_filter and GET /api/state exposes builtinFakeIPFilters.
+	tmp := t.TempDir()
+	settingsPath := filepath.Join(tmp, "settings.json")
+	core := NewCoreManager(tmp, nil)
+	ws := NewWebServer(tmp, settingsPath, DefaultSettings(), core)
+	h := ws.Handler()
+
+	body, err := json.Marshal(map[string]any{
+		"settings": map[string]any{
+			"upstreams":      DefaultSettings().Upstreams,
+			"local_dns":      []string{},
+			"fake_ip_filter": []string{"+.custom.test", "*.lan.test"},
+			"ui_port":        17891,
+			"folders":        []FolderRule{},
+		},
+		"apply": false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", bytes.NewReader(body))
+	postReq.Header.Set("Content-Type", "application/json")
+	postRec := httptest.NewRecorder()
+	h.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/settings code = %d, body = %s", postRec.Code, postRec.Body.String())
+	}
+
+	loaded, err := LoadSettings(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.FakeIPFilter) != 2 || loaded.FakeIPFilter[0] != "+.custom.test" || loaded.FakeIPFilter[1] != "*.lan.test" {
+		t.Fatalf("persisted FakeIPFilter mismatch: %v", loaded.FakeIPFilter)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	getRec := httptest.NewRecorder()
+	h.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state code = %d", getRec.Code)
+	}
+	var stResp struct {
+		OK                   bool     `json:"ok"`
+		BuiltinFakeIPFilters []string `json:"builtinFakeIPFilters"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &stResp); err != nil {
+		t.Fatal(err)
+	}
+	if !stResp.OK || len(stResp.BuiltinFakeIPFilters) == 0 {
+		t.Fatalf("expected non-empty builtinFakeIPFilters in /api/state: %+v", stResp)
+	}
+	found163 := false
+	for _, f := range stResp.BuiltinFakeIPFilters {
+		if f == "+.music.163.com" {
+			found163 = true
+			break
+		}
+	}
+	if !found163 {
+		t.Fatalf("expected +.music.163.com in builtinFakeIPFilters: %v", stResp.BuiltinFakeIPFilters)
+	}
+}
+
+func TestFlushDNSCacheNoPanic(t *testing.T) {
+	_ = FlushDNSCache()
 }

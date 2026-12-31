@@ -318,7 +318,7 @@ window.__MAR_FAVICONS = {
     font-size: 13.5px;
   }
 
-  input[type="text"], input[type="number"], input[type="password"], select {
+  input[type="text"], input[type="number"], input[type="password"], select, textarea {
     background: var(--input-bg);
     border: 1px solid var(--border);
     color: var(--text);
@@ -329,8 +329,59 @@ window.__MAR_FAVICONS = {
     font-family: inherit;
     min-width: 0;
   }
-  input:focus, select:focus { border-color: var(--blue); }
-  input:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
+  textarea {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13.5px;
+    line-height: 1.5;
+    resize: vertical;
+    width: 100%;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+  input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+  .filter-field {
+    margin-top: 14px;
+  }
+  .filter-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .builtin-filter-details {
+    margin-top: 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: 9px;
+    background: var(--card-3);
+    padding: 8px 12px;
+  }
+  .builtin-filter-details summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    color: var(--muted);
+    user-select: none;
+    font-weight: 500;
+  }
+  .builtin-filter-details summary:hover {
+    color: var(--text);
+  }
+  .filter-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .filter-chip {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--card-2);
+    border: 1px solid var(--border-soft);
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12.5px;
+    color: var(--muted);
+    word-break: break-all;
+  }
   .grow { flex: 1; min-width: 220px; }
 
   .upstream-list {
@@ -835,6 +886,17 @@ window.__MAR_FAVICONS = {
             <button type="button" onclick="useSystemDNS()">清空(用系统DNS)</button>
             <button class="btn-primary" onclick="saveSettings(true)">保存并应用</button>
           </div>
+          <div class="field filter-field">
+            <div class="filter-label-row">
+              <label for="fakeIPFilter">自定义 Fake-IP 过滤域名（可选，直接返回真实 IP）</label>
+              <span id="fakeIPFilterCount" class="badge badge-stopped">0 条</span>
+            </div>
+            <textarea id="fakeIPFilter" rows="2" placeholder="每行或逗号分隔一条域名，例如：+.example.com, *.corp.local（留空仅使用内置列表）" oninput="updateFakeIPFilterCount()"></textarea>
+          </div>
+          <details class="builtin-filter-details">
+            <summary id="builtinFilterSummary">查看内置 Fake-IP 过滤列表</summary>
+            <div id="builtinFilterList" class="filter-chip-list"></div>
+          </details>
           <div id="portNote" class="port-note">当前面板端口：检测中（可在程序目录的 <code>launcher.ini</code> 中修改启动端口）</div>
         </div>
       </section>
@@ -1846,10 +1908,41 @@ async function useSystemDNS() {
   await saveSettings(true);
 }
 
+function parseFakeIPFilters(raw) {
+  return String(raw || '').split(/[,;\r\n\s]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function updateFakeIPFilterCount() {
+  const badge = document.getElementById('fakeIPFilterCount');
+  const input = document.getElementById('fakeIPFilter');
+  if (!badge || !input) return;
+  const list = parseFakeIPFilters(input.value);
+  badge.textContent = `${list.length} 条`;
+}
+
+function renderBuiltinFakeIPFilters() {
+  const summary = document.getElementById('builtinFilterSummary');
+  const listEl = document.getElementById('builtinFilterList');
+  if (!summary || !listEl) return;
+  const items = (state && Array.isArray(state.builtinFakeIPFilters)) ? state.builtinFakeIPFilters : [];
+  summary.textContent = `查看内置 Fake-IP 过滤列表（${items.length} 条）`;
+  listEl.innerHTML = '';
+  items.forEach(item => {
+    const chip = document.createElement('span');
+    chip.className = 'filter-chip';
+    chip.textContent = item;
+    listEl.appendChild(chip);
+  });
+}
+
 function fillGlobalForm() {
   const s = state.settings;
   document.getElementById('autoStartCore').checked = !!s.auto_start_core;
   document.getElementById('localDNS').value = (s.local_dns || []).join(', ');
+  const filterEl = document.getElementById('fakeIPFilter');
+  if (filterEl) filterEl.value = (s.fake_ip_filter || []).join('\n');
+  updateFakeIPFilterCount();
+  renderBuiltinFakeIPFilters();
   updateDNSModeBadge();
   const port = state.uiPort || (s && s.ui_port) || 17891;
   const cfgFile = state.launcherConfigFile || 'launcher.ini';
@@ -1869,10 +1962,13 @@ function fillGlobalForm() {
 function collectSettingsFromForm() {
   const dnsRaw = document.getElementById('localDNS').value;
   const localDNS = dnsRaw.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+  const filterEl = document.getElementById('fakeIPFilter');
+  const fakeIPFilter = filterEl ? parseFakeIPFilters(filterEl.value) : (state.settings.fake_ip_filter || []);
   return {
     upstreams: state.settings.upstreams || [],
     auto_start_core: document.getElementById('autoStartCore').checked,
     local_dns: localDNS,
+    fake_ip_filter: fakeIPFilter,
     ui_port: state.settings.ui_port || 17891,
     folders: state.settings.folders || [],
   };
