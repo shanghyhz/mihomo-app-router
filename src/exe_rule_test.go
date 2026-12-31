@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"unsafe"
@@ -167,5 +168,278 @@ func TestComDlgFilterSpecSize(t *testing.T) {
 	got := unsafe.Sizeof(comDlgFilterSpec{})
 	if got != want {
 		t.Fatalf("comDlgFilterSpec size = %d, want %d", got, want)
+	}
+}
+
+func TestWildcardFolderAndExeRegex(t *testing.T) {
+	cases := []struct {
+		name        string
+		pattern     string
+		isExe       bool
+		shouldMatch []string
+		shouldMiss  []string
+	}{
+		{
+			name:    "versioned folder",
+			pattern: `C:\Users\Demo\AppData\Local\SampleApp\app-*`,
+			isExe:   false,
+			shouldMatch: []string{
+				`C:\Users\Demo\AppData\Local\SampleApp\app-1.0.9163\SampleApp.exe`,
+				`c:/users/demo/appdata/local/sampleapp/app-2.3.4/bin/helper.exe`,
+			},
+			shouldMiss: []string{
+				`C:\Users\Demo\AppData\Local\SampleApp\other-1.0\SampleApp.exe`,
+				`C:\Users\Demo\AppData\Local\SampleApp\app-1.0.9163`,
+			},
+		},
+		{
+			name:    "versioned exe",
+			pattern: `C:\Users\Demo\AppData\Local\SampleApp\app-*\SampleApp.exe`,
+			isExe:   true,
+			shouldMatch: []string{
+				`C:\Users\Demo\AppData\Local\SampleApp\app-1.0.9163\SampleApp.exe`,
+				`C:\Users\Demo\AppData\Local\SampleApp\app-9.9.0\sampleapp.exe`,
+			},
+			shouldMiss: []string{
+				`C:\Users\Demo\AppData\Local\SampleApp\app-1.0.9163\helper.exe`,
+				`C:\Users\Demo\AppData\Local\SampleApp\app-1.0.9163\sub\SampleApp.exe`,
+			},
+		},
+		{
+			name:    "multi-level globstar",
+			pattern: `D:\Apps\**\Launcher.exe`,
+			isExe:   true,
+			shouldMatch: []string{
+				`D:\Apps\Launcher.exe`,
+				`D:\Apps\Suite\Launcher.exe`,
+				`D:\Apps\Suite\v2\bin\Launcher.exe`,
+			},
+			shouldMiss: []string{
+				`D:\Apps2\Launcher.exe`,
+				`D:\Apps\Suite\Other.exe`,
+			},
+		},
+		{
+			name:    "single char question mark with spaces parens comma",
+			pattern: `C:\Program Files (x86)\My, App\v?\run.exe`,
+			isExe:   true,
+			shouldMatch: []string{
+				`C:\Program Files (x86)\My, App\v1\run.exe`,
+				`c:/program files (x86)/my, app/v2/run.exe`,
+			},
+			shouldMiss: []string{
+				`C:\Program Files (x86)\My, App\v10\run.exe`,
+				`C:\Program Files (x86)\My, App\v\run.exe`,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rxStr := WildcardToProcessPathRegex(tc.pattern, tc.isExe)
+			if strings.Contains(rxStr, ",") {
+				t.Fatalf("regex contains raw comma: %s", rxStr)
+			}
+			re, err := regexp.Compile(rxStr)
+			if err != nil {
+				t.Fatalf("invalid regex %q: %v", rxStr, err)
+			}
+			for _, m := range tc.shouldMatch {
+				if !re.MatchString(m) {
+					t.Errorf("expected %q to match %q", m, rxStr)
+				}
+			}
+			for _, m := range tc.shouldMiss {
+				if re.MatchString(m) {
+					t.Errorf("expected %q NOT to match %q", m, rxStr)
+				}
+			}
+		})
+	}
+}
+
+func TestProcessNameRulesYAML(t *testing.T) {
+	s := Settings{
+		Upstreams: []UpstreamConfig{
+			{ID: "p1", Name: "Proxy-A", Type: "socks5", Server: "127.0.0.1", Port: 1080, UDP: true, BlockQUIC: true},
+		},
+		Folders: []FolderRule{
+			{Path: "DemoApp.exe", Enabled: true, UpstreamID: "p1"},
+			{Path: "tool-*.exe", Enabled: true, UpstreamID: "p1"},
+		},
+		UIPort: 17891,
+	}
+
+	if got := ClassifyRulePath("DemoApp.exe"); got != RuleKindProcessName {
+		t.Fatalf("ClassifyRulePath(DemoApp.exe) = %q, want %q", got, RuleKindProcessName)
+	}
+	if got := ClassifyRulePath("tool-*.exe"); got != RuleKindProcessName {
+		t.Fatalf("ClassifyRulePath(tool-*.exe) = %q, want %q", got, RuleKindProcessName)
+	}
+
+	rt, pat, ok := RuleToMihomoClause("DemoApp.exe")
+	if !ok || rt != "PROCESS-NAME" || pat != "DemoApp.exe" {
+		t.Fatalf("unexpected clause for DemoApp.exe: (%q, %q, %v)", rt, pat, ok)
+	}
+	rt2, pat2, ok2 := RuleToMihomoClause("tool-*.exe")
+	if !ok2 || rt2 != "PROCESS-PATH-REGEX" {
+		t.Fatalf("unexpected clause for tool-*.exe: (%q, %q, %v)", rt2, pat2, ok2)
+	}
+	re2, err := regexp.Compile(pat2)
+	if err != nil {
+		t.Fatalf("invalid wildcard process name regex %q: %v", pat2, err)
+	}
+	if !re2.MatchString(`D:\Any\tool-v2.exe`) || !re2.MatchString(`tool-1.exe`) || re2.MatchString(`D:\Any\other.exe`) {
+		t.Fatalf("wildcard process name regex %q behaved unexpectedly", pat2)
+	}
+
+	yml := GenerateMihomoYAML(s, "127.0.0.1:19090", "127.0.0.1:1053", "secret")
+	if !strings.Contains(yml, "'PROCESS-NAME,DemoApp.exe,Proxy-A'") {
+		t.Fatalf("expected PROCESS-NAME rule in YAML:\n%s", yml)
+	}
+	if !strings.Contains(yml, "'AND,((NETWORK,udp),(DST-PORT,443),(PROCESS-NAME,DemoApp.exe)),REJECT'") {
+		t.Fatalf("expected QUIC PROCESS-NAME rule in YAML:\n%s", yml)
+	}
+}
+
+func TestRegexRuleValidationAndYAML(t *testing.T) {
+	validRule := `regex:(?i)^D:[\\/]Apps[\\/]Tool-v\d+[\\/].+$`
+	if err := ValidateRegexRule(validRule); err != nil {
+		t.Fatalf("expected valid regex rule, got: %v", err)
+	}
+	if got := NormalizeRulePath(validRule); got != validRule {
+		t.Fatalf("NormalizeRulePath altered regex rule: %q != %q", got, validRule)
+	}
+	if err := ValidateRegexRule(`regex:[unclosed`); err == nil {
+		t.Fatal("expected invalid regex syntax to fail")
+	}
+	if err := ValidateRegexRule(`regex:^a,b$`); err == nil {
+		t.Fatal("expected comma inside regex rule to fail")
+	}
+	if err := ValidateRegexRule(`regex:   `); err == nil {
+		t.Fatal("expected empty regex body to fail")
+	}
+
+	badSettings := DefaultSettings()
+	badSettings.Folders = []FolderRule{{Path: `regex:[broken`, Enabled: true, UpstreamID: "default"}}
+	if err := ValidateSettings(badSettings); err == nil {
+		t.Fatal("expected ValidateSettings to reject invalid regex rule")
+	}
+
+	goodSettings := DefaultSettings()
+	goodSettings.Folders = []FolderRule{{Path: validRule, Enabled: true, UpstreamID: "default"}}
+	yml := GenerateMihomoYAML(goodSettings, "127.0.0.1:19090", "127.0.0.1:1053", "secret")
+	if !strings.Contains(yml, `PROCESS-PATH-REGEX,(?i)^D:[\\/]Apps[\\/]Tool-v\d+[\\/].+$,默认代理`) {
+		t.Fatalf("expected regex rule in YAML:\n%s", yml)
+	}
+}
+
+func TestRulePriorityOrder(t *testing.T) {
+	s := Settings{
+		Upstreams: []UpstreamConfig{
+			{ID: "p1", Name: "Proxy-A", Type: "socks5", Server: "127.0.0.1", Port: 1080, UDP: true, BlockQUIC: false},
+		},
+		Folders: []FolderRule{
+			{Path: `regex:(?i)custom-tail`, Enabled: true, UpstreamID: "p1"},
+			{Path: `D:\Apps\app-*`, Enabled: true, UpstreamID: "p1"},
+			{Path: `D:\Apps\Suite`, Enabled: true, UpstreamID: "p1"},
+			{Path: `D:\Apps\Suite\Sub`, Enabled: true, UpstreamID: "p1"},
+			{Path: `Demo.exe`, Enabled: true, UpstreamID: "p1"},
+			{Path: `D:\Apps\app-*\Demo.exe`, Enabled: true, UpstreamID: "p1"},
+			{Path: `D:\Apps\Suite\Exact.exe`, Enabled: true, UpstreamID: "p1"},
+		},
+		UIPort: 17891,
+	}
+
+	yml := GenerateMihomoYAML(s, "127.0.0.1:19090", "127.0.0.1:1053", "secret")
+	ordered := []string{
+		ExeToProcessPathRegex(`D:\Apps\Suite\Exact.exe`),
+		WildcardToProcessPathRegex(`D:\Apps\app-*\Demo.exe`, true),
+		"PROCESS-NAME,Demo.exe,Proxy-A",
+		FolderToProcessPathRegex(`D:\Apps\Suite\Sub`),
+		FolderToProcessPathRegex(`D:\Apps\Suite`),
+		WildcardToProcessPathRegex(`D:\Apps\app-*`, false),
+		`custom-tail`,
+	}
+	prev := -1
+	for _, needle := range ordered {
+		idx := strings.Index(yml, needle)
+		if idx < 0 {
+			t.Fatalf("missing rule %q in YAML:\n%s", needle, yml)
+		}
+		if idx <= prev {
+			t.Fatalf("rule %q (idx=%d) out of order (prev=%d) in YAML:\n%s", needle, idx, prev, yml)
+		}
+		prev = idx
+	}
+}
+
+func TestInspectWildcardRulesOnDisk(t *testing.T) {
+	tmp := t.TempDir()
+	v1 := filepath.Join(tmp, "app-1.0.1")
+	v2 := filepath.Join(tmp, "app-1.0.2")
+	other := filepath.Join(tmp, "other-dir")
+	for _, d := range []string{v1, v2, other} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{
+		filepath.Join(v1, "Sample.exe"),
+		filepath.Join(v1, "Helper.exe"),
+		filepath.Join(v2, "Sample.exe"),
+		filepath.Join(other, "Sample.exe"),
+	} {
+		if err := os.WriteFile(f, []byte("stub"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stFolder := InspectFolder(filepath.Join(tmp, "app-*"))
+	if stFolder.Kind != RuleKindWildcardFolder || !stFolder.Valid || !stFolder.Exists || stFolder.MatchCount != 2 || stFolder.ExeCount != 3 {
+		t.Fatalf("unexpected wildcard folder stat: %+v", stFolder)
+	}
+
+	stExe := InspectFolder(filepath.Join(tmp, "app-*", "Sample.exe"))
+	if stExe.Kind != RuleKindWildcardExe || !stExe.Valid || !stExe.Exists || !stExe.IsFile || stExe.MatchCount != 2 || stExe.ExeCount != 2 {
+		t.Fatalf("unexpected wildcard exe stat: %+v", stExe)
+	}
+
+	stMiss := InspectFolder(filepath.Join(tmp, "nope-*", "Sample.exe"))
+	if stMiss.Kind != RuleKindWildcardExe || !stMiss.Valid || stMiss.Exists || stMiss.MatchCount != 0 || stMiss.ExeCount != 0 {
+		t.Fatalf("unexpected missing wildcard stat: %+v", stMiss)
+	}
+
+	stName := InspectFolder("Sample.exe")
+	if stName.Kind != RuleKindProcessName || !stName.Valid || !stName.Exists || !stName.IsFile {
+		t.Fatalf("unexpected process name stat: %+v", stName)
+	}
+
+	stRxOK := InspectFolder(`regex:(?i)app-\d+`)
+	if stRxOK.Kind != RuleKindRegex || !stRxOK.Valid || !stRxOK.Exists {
+		t.Fatalf("unexpected valid regex stat: %+v", stRxOK)
+	}
+	stRxBad := InspectFolder(`regex:[bad`)
+	if stRxBad.Kind != RuleKindRegex || stRxBad.Valid || stRxBad.Exists || stRxBad.Error == "" {
+		t.Fatalf("unexpected invalid regex stat: %+v", stRxBad)
+	}
+}
+
+func TestCreateTopmostDialogOwner(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	owner := createTopmostDialogOwner()
+	if owner == 0 {
+		t.Fatal("createTopmostDialogOwner returned 0")
+	}
+	defer procDestroyWindow.Call(owner)
+
+	procGetWindowLongW := user32.NewProc("GetWindowLongW")
+	const gwlExStyle = ^uintptr(19) // -20
+	got, _, _ := procGetWindowLongW.Call(owner, gwlExStyle)
+	wantMask := uintptr(wsExTopmost | wsExToolWindow | wsExLayered | wsExTransparent)
+	if got&wantMask != wantMask {
+		t.Fatalf("owner exStyle = 0x%x, expected flags 0x%x to be set", got, wantMask)
 	}
 }

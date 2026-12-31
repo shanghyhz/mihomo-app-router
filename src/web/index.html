@@ -281,6 +281,38 @@ window.__MAR_FAVICONS = {
     font-size: 18px;
     font-weight: 600;
   }
+  .card-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .collapse-btn {
+    padding: 4px 9px;
+    min-width: 30px;
+    line-height: 1.2;
+  }
+  .collapse-chevron {
+    display: inline-block;
+    transition: transform 0.18s ease;
+    font-size: 13px;
+  }
+  .card.collapsed {
+    padding-bottom: 16px;
+  }
+  .card.collapsed .card-header {
+    margin-bottom: 0;
+    align-items: center;
+  }
+  .card.collapsed .card-header .hint,
+  .card.collapsed .card-body,
+  .card.collapsed .card-header-extra {
+    display: none !important;
+  }
+  .card.collapsed .collapse-chevron {
+    transform: rotate(-90deg);
+  }
   .hint {
     color: var(--muted);
     font-size: 13.5px;
@@ -316,12 +348,25 @@ window.__MAR_FAVICONS = {
     gap: 12px;
     transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
   }
-  .upstream-item.dragging {
-    opacity: 0.45;
+  body.is-dragging,
+  body.is-dragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
   }
-  .upstream-item.drag-over {
-    border-color: var(--blue);
-    box-shadow: 0 0 0 2px var(--blue-bg);
+  .drag-placeholder {
+    opacity: 0.28 !important;
+    border: 1.5px dashed var(--blue) !important;
+    background: var(--blue-bg) !important;
+    box-shadow: none !important;
+  }
+  .drag-ghost {
+    position: fixed !important;
+    z-index: 9999 !important;
+    pointer-events: none !important;
+    margin: 0 !important;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28) !important;
+    border-color: var(--blue) !important;
+    opacity: 0.96 !important;
   }
   .upstream-head {
     display: flex;
@@ -347,6 +392,7 @@ window.__MAR_FAVICONS = {
     color: var(--muted);
     cursor: grab;
     user-select: none;
+    touch-action: none;
     font-size: 15px;
     line-height: 1;
   }
@@ -439,13 +485,6 @@ window.__MAR_FAVICONS = {
     border: 1px solid var(--border);
     flex-wrap: wrap;
     transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
-  }
-  .folder-item.dragging {
-    opacity: 0.45;
-  }
-  .folder-item.drag-over {
-    border-color: var(--blue);
-    box-shadow: 0 0 0 2px var(--blue-bg);
   }
   .folder-main {
     display: flex;
@@ -553,6 +592,27 @@ window.__MAR_FAVICONS = {
     font-weight: 600;
     background: var(--table-head);
     white-space: nowrap;
+  }
+  th.sortable {
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.12s, background 0.12s;
+  }
+  th.sortable:hover {
+    color: var(--text);
+    background: var(--hover);
+  }
+  th.sortable.sort-active {
+    color: var(--blue-text);
+  }
+  .sort-ind {
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 11px;
+    opacity: 0.45;
+  }
+  th.sortable.sort-active .sort-ind {
+    opacity: 1;
   }
   tr:last-child td { border-bottom: none; }
   .mono {
@@ -729,23 +789,31 @@ window.__MAR_FAVICONS = {
   <main class="workspace-grid">
     <div class="col-left">
       <!-- Card 1: Multi-Policy Upstreams -->
-      <section class="card">
+      <section class="card" data-section="upstreams">
         <div class="card-header">
           <div>
-            <h2>上游代理策略</h2>
-            <div class="hint">支持 ↑ / ↓ 或拖动 ⋮⋮ 排序，排在 #1 的策略作为默认出口。</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h2>上游代理策略</h2>
+              <span id="upstreamCountBadge" class="badge badge-stopped">0</span>
+            </div>
+            <div class="hint">支持 ↑ / ↓ 或拖动 ⋮⋮ 实时排序，排在 #1 的策略作为默认出口。</div>
           </div>
-          <button class="btn-primary btn-sm" onclick="addUpstream()">+ 添加策略</button>
+          <div class="card-header-actions">
+            <button class="btn-primary btn-sm card-header-extra" onclick="addUpstream()">+ 添加策略</button>
+            <button type="button" class="btn-sm collapse-btn" data-collapse-btn="upstreams" aria-expanded="true" title="折叠/展开" onclick="toggleSection('upstreams')"><span class="collapse-chevron">▾</span></button>
+          </div>
         </div>
-        <div id="upstreamList" class="upstream-list"></div>
-        <div class="form-footer">
-          <span class="hint">名称不能含逗号或使用 DIRECT / REJECT 等保留名。</span>
-          <button class="btn-primary" onclick="saveSettings(true)">保存并应用</button>
+        <div class="card-body">
+          <div id="upstreamList" class="upstream-list"></div>
+          <div class="form-footer">
+            <span class="hint">名称不能含逗号或使用 DIRECT / REJECT 等保留名。</span>
+            <button class="btn-primary" onclick="saveSettings(true)">保存并应用</button>
+          </div>
         </div>
       </section>
 
       <!-- Card 3: Global Direct DNS -->
-      <section class="card">
+      <section class="card" data-section="dns">
         <div class="card-header">
           <div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -754,78 +822,96 @@ window.__MAR_FAVICONS = {
             </div>
             <div class="hint">未命中代理目录的流量直连；留空则使用系统自带 DNS。</div>
           </div>
-        </div>
-        <div class="global-row">
-          <div class="field grow">
-            <label for="localDNS">本地直连 DNS（留空 = 系统 DNS）</label>
-            <input id="localDNS" type="text" placeholder="留空则使用系统自带 DNS，多个地址用逗号分隔" oninput="updateDNSModeBadge()" />
+          <div class="card-header-actions">
+            <button type="button" class="btn-sm collapse-btn" data-collapse-btn="dns" aria-expanded="true" title="折叠/展开" onclick="toggleSection('dns')"><span class="collapse-chevron">▾</span></button>
           </div>
-          <button type="button" onclick="useSystemDNS()">清空(用系统DNS)</button>
-          <button class="btn-primary" onclick="saveSettings(true)">保存并应用</button>
         </div>
-        <div id="portNote" class="port-note">当前面板端口：检测中（可在程序目录的 <code>launcher.ini</code> 中修改启动端口）</div>
+        <div class="card-body">
+          <div class="global-row">
+            <div class="field grow">
+              <label for="localDNS">本地直连 DNS（留空 = 系统 DNS）</label>
+              <input id="localDNS" type="text" placeholder="留空则使用系统自带 DNS，多个地址用逗号分隔" oninput="updateDNSModeBadge()" />
+            </div>
+            <button type="button" onclick="useSystemDNS()">清空(用系统DNS)</button>
+            <button class="btn-primary" onclick="saveSettings(true)">保存并应用</button>
+          </div>
+          <div id="portNote" class="port-note">当前面板端口：检测中（可在程序目录的 <code>launcher.ini</code> 中修改启动端口）</div>
+        </div>
       </section>
     </div>
 
     <div class="col-right">
       <!-- Card 2: Folder & Single EXE Rules -->
-      <section class="card">
+      <section class="card" data-section="folders">
         <div class="card-header">
           <div>
-            <h2>代理文件夹 / 单程序</h2>
-            <div class="hint">可添加程序目录（含子目录）或单个 .exe 文件；支持 ↑ / ↓ 或拖动 ⋮⋮ 排序，单程序规则优先于目录，深层子目录优先于父目录。</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h2>代理文件夹 / 单程序</h2>
+              <span id="folderCountBadge" class="badge badge-stopped">0</span>
+            </div>
+            <div class="hint">支持目录、单程序 .exe、通配符（如 <code>app-*</code>、<code>app-*\app.exe</code>、<code>**</code>）、纯进程名（<code>app.exe</code>）或 <code>regex:</code> 正则；优先级：精确程序 &gt; 通配/进程名 &gt; 目录（深层优先）&gt; 正则。</div>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn-sm collapse-btn" data-collapse-btn="folders" aria-expanded="true" title="折叠/展开" onclick="toggleSection('folders')"><span class="collapse-chevron">▾</span></button>
           </div>
         </div>
-        <div class="add-row">
-          <button class="btn-primary" onclick="pickFolder()">+ 选择文件夹</button>
-          <button class="btn-primary" onclick="pickExeFile()">+ 选择 .exe</button>
-          <input id="manualFolder" class="grow" type="text" placeholder="或直接输入 / 粘贴文件夹或 .exe 完整路径" onkeydown="if(event.key==='Enter')addManualFolder()" />
-          <select id="defaultNewUpstream" class="policy-select" title="新添加规则默认绑定的策略"></select>
-          <button onclick="addManualFolder()">添加</button>
+        <div class="card-body">
+          <div class="add-row">
+            <button class="btn-primary" onclick="pickFolder()">+ 选择文件夹</button>
+            <button class="btn-primary" onclick="pickExeFile()">+ 选择 .exe</button>
+            <input id="manualFolder" class="grow" type="text" placeholder="输入路径、通配符（如 C:\Apps\app-*）、进程名（app.exe）或 regex:正则" onkeydown="if(event.key==='Enter')addManualFolder()" />
+            <select id="defaultNewUpstream" class="policy-select" title="新添加规则默认绑定的策略"></select>
+            <button onclick="addManualFolder()">添加</button>
+          </div>
+          <div id="folderList" class="folder-list"></div>
         </div>
-        <div id="folderList" class="folder-list"></div>
       </section>
 
       <!-- Card 4: Live Connections & Logs -->
-      <section class="card">
+      <section class="card" data-section="monitor">
         <div class="card-header">
           <div class="tabs">
             <button id="tabConn" class="tab active" onclick="switchTab('conn')">实时连接</button>
             <button id="tabLogs" class="tab" onclick="switchTab('logs')">内核日志</button>
           </div>
-          <div id="connControls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <select id="connFilter" class="policy-select" onchange="renderConnections()">
-              <option value="all">全部连接</option>
-              <option value="proxy">仅看代理（非 DIRECT）</option>
-            </select>
-            <button class="btn-sm" onclick="refreshConnections()">刷新</button>
-          </div>
-          <div id="logControls" style="display:none;align-items:center;gap:10px;">
-            <button class="btn-sm" onclick="refreshLogs()">刷新日志</button>
-          </div>
-        </div>
-
-        <div id="panelConn">
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>进程路径</th>
-                  <th>目标地址</th>
-                  <th>协议</th>
-                  <th>策略</th>
-                  <th>流量 (↑/↓)</th>
-                </tr>
-              </thead>
-              <tbody id="connBody">
-                <tr><td class="empty-cell" colspan="5" style="text-align:center;color:var(--muted);padding:20px;">内核未运行或暂无活跃连接</td></tr>
-              </tbody>
-            </table>
+          <div class="card-header-actions">
+            <div id="connControls" class="card-header-extra" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <select id="connFilter" class="policy-select" onchange="renderConnections()">
+                <option value="all">全部连接</option>
+                <option value="proxy">仅看代理（非 DIRECT）</option>
+              </select>
+              <button class="btn-sm" onclick="refreshConnections()">刷新</button>
+            </div>
+            <div id="logControls" class="card-header-extra" style="display:none;align-items:center;gap:10px;">
+              <button class="btn-sm" onclick="refreshLogs()">刷新日志</button>
+            </div>
+            <button type="button" class="btn-sm collapse-btn" data-collapse-btn="monitor" aria-expanded="true" title="折叠/展开" onclick="toggleSection('monitor')"><span class="collapse-chevron">▾</span></button>
           </div>
         </div>
 
-        <div id="panelLogs" style="display:none;">
-          <div id="logBox" class="log-box">暂无日志</div>
+        <div class="card-body">
+          <div id="panelConn">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="sortable" data-sort="process" aria-sort="none" onclick="toggleConnSort('process')">进程路径<span class="sort-ind">⇅</span></th>
+                    <th class="sortable" data-sort="dst" aria-sort="none" onclick="toggleConnSort('dst')">目标地址<span class="sort-ind">⇅</span></th>
+                    <th class="sortable" data-sort="network" aria-sort="none" onclick="toggleConnSort('network')">协议<span class="sort-ind">⇅</span></th>
+                    <th class="sortable" data-sort="policy" aria-sort="none" onclick="toggleConnSort('policy')">策略<span class="sort-ind">⇅</span></th>
+                    <th class="sortable" data-sort="traffic" aria-sort="none" onclick="toggleConnSort('traffic')">流量 (↑/↓)<span class="sort-ind">⇅</span></th>
+                  </tr>
+                </thead>
+                <tbody id="connBody">
+                  <tr><td class="empty-cell" colspan="5" style="text-align:center;color:var(--muted);padding:20px;">内核未运行或暂无活跃连接</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="panelLogs" style="display:none;">
+            <div id="logBox" class="log-box">暂无日志</div>
+          </div>
         </div>
       </section>
     </div>
@@ -896,20 +982,111 @@ function normLower(p) {
   return (p || '').replace(/\//g, '\\').replace(/[\\]+$/, '').toLowerCase();
 }
 
+function isRegexRule(p) {
+  return String(p || '').trim().toLowerCase().startsWith('regex:');
+}
+
+function ruleKey(p) {
+  const s = String(p || '').trim();
+  if (isRegexRule(s)) return 'regex:' + s.slice(6).trim();
+  return normLower(s);
+}
+
 function isExePath(p) {
+  if (isRegexRule(p)) return false;
   return normLower(p).endsWith('.exe');
+}
+
+function detectRuleKind(p) {
+  const s = String(p || '').trim();
+  if (isRegexRule(s)) return 'regex';
+  const clean = s.replace(/\//g, '\\').replace(/[\\]+$/, '');
+  const hasSep = /[\\/]/.test(clean);
+  const hasWild = /[*?]/.test(clean);
+  const isExe = clean.toLowerCase().endsWith('.exe');
+  if (!hasSep && isExe) return 'process_name';
+  if (hasWild && isExe) return 'wildcard_exe';
+  if (hasWild) return 'wildcard_folder';
+  if (isExe) return 'exe';
+  return 'folder';
+}
+
+function escapeReLiteral(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function wildcardSegToRe(seg) {
+  let out = '';
+  for (let i = 0; i < seg.length; ) {
+    if (seg[i] === '*') {
+      if (seg[i + 1] === '*') {
+        out += '.*';
+        i += 2;
+      } else {
+        out += '[^\\\\/]*';
+        i += 1;
+      }
+    } else if (seg[i] === '?') {
+      out += '[^\\\\/]';
+      i += 1;
+    } else {
+      out += escapeReLiteral(seg[i]);
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function ruleMatchesProcess(rulePath, procPath) {
+  const kind = detectRuleKind(rulePath);
+  const np = normLower(procPath);
+  if (!np) return false;
+  if (kind === 'regex') {
+    const body = String(rulePath || '').trim().slice(6).trim();
+    if (!body) return false;
+    try { return new RegExp(body, 'i').test(procPath); } catch (e) { return false; }
+  }
+  const clean = String(rulePath || '').trim().replace(/\//g, '\\').replace(/[\\]+$/, '');
+  if (kind === 'exe') return np === normLower(clean);
+  if (kind === 'folder') {
+    const nf = normLower(clean);
+    const nd = normLower(dirOf(procPath));
+    return !!(nf && nd && (nd === nf || nd.startsWith(nf + '\\')));
+  }
+  if (kind === 'process_name') {
+    const rx = '(?:^|[\\\\/])' + wildcardSegToRe(clean) + '$';
+    try { return new RegExp(rx, 'i').test(procPath); } catch (e) { return false; }
+  }
+  // wildcard_exe or wildcard_folder
+  const isExe = kind === 'wildcard_exe';
+  const parts = clean.split(/[\\/]+/).filter(Boolean);
+  if (!isExe) {
+    while (parts.length > 0 && parts[parts.length - 1] === '**') parts.pop();
+  }
+  if (parts.length === 0) return false;
+  let rx = '^';
+  let afterGlob = false;
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i];
+    const isLast = i === parts.length - 1;
+    if (seg === '**') {
+      if (i === 0) rx += isLast ? '.*' : '(?:.*[\\\\/])?';
+      else if (isLast) rx += '[\\\\/].*';
+      else rx += '(?:[\\\\/].*)?[\\\\/]';
+      afterGlob = true;
+      continue;
+    }
+    if (i > 0 && !afterGlob) rx += '[\\\\/]';
+    rx += wildcardSegToRe(seg);
+    afterGlob = false;
+  }
+  rx += isExe ? '$' : '[\\\\/].+$';
+  try { return new RegExp(rx, 'i').test(procPath); } catch (e) { return false; }
 }
 
 function isProcessCovered(procPath) {
   if (!procPath || !state || !state.settings || !state.settings.folders) return false;
-  const np = normLower(procPath);
-  const nd = normLower(dirOf(procPath));
-  return state.settings.folders.some(f => {
-    const nf = normLower(f.path);
-    if (!nf) return false;
-    if (isExePath(nf)) return np === nf;
-    return nd && (nd === nf || nd.startsWith(nf + '\\'));
-  });
+  return state.settings.folders.some(f => f.path && ruleMatchesProcess(f.path, procPath));
 }
 
 function upstreamLabel(u) {
@@ -989,51 +1166,149 @@ function renderBanners() {
   }
 }
 
-let dragSrcIdx = -1;
+const COLLAPSE_KEY = 'mihomo_app_router_collapsed';
+
+function loadCollapsedMap() {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveCollapsedMap(map) {
+  try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(map)); } catch (e) {}
+}
+
+function setSectionCollapsed(id, collapsed, persist = true) {
+  const sec = document.querySelector(`.card[data-section="${id}"]`);
+  const btn = document.querySelector(`[data-collapse-btn="${id}"]`);
+  if (sec) sec.classList.toggle('collapsed', !!collapsed);
+  if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  if (persist) {
+    const map = loadCollapsedMap();
+    map[id] = !!collapsed;
+    saveCollapsedMap(map);
+  }
+}
+
+function toggleSection(id) {
+  const sec = document.querySelector(`.card[data-section="${id}"]`);
+  if (!sec) return;
+  setSectionCollapsed(id, !sec.classList.contains('collapsed'), true);
+}
+
+function restoreCollapsedSections() {
+  const map = loadCollapsedMap();
+  ['upstreams', 'dns', 'folders', 'monitor'].forEach(id => {
+    setSectionCollapsed(id, !!map[id], false);
+  });
+}
+
+let isPointerDragging = false;
+let reorderSaveSeq = 0;
+
+function startPointerReorder(e, opts) {
+  const { listEl, itemEl, getItems, onLiveSwap, onCommit } = opts;
+  const startItems = getItems();
+  if (e.button !== 0 || !Array.isArray(startItems) || startItems.length < 2) return;
+  const origIdx = Array.from(listEl.children).indexOf(itemEl);
+  if (origIdx < 0) return;
+  e.preventDefault();
+
+  const rect = itemEl.getBoundingClientRect();
+  const offsetY = e.clientY - rect.top;
+  let curIdx = origIdx;
+  isPointerDragging = true;
+
+  // Build floating visual clone synced with current form control values.
+  const ghost = itemEl.cloneNode(true);
+  const srcControls = itemEl.querySelectorAll('input, select, textarea');
+  const dstControls = ghost.querySelectorAll('input, select, textarea');
+  srcControls.forEach((sc, i) => {
+    const dc = dstControls[i];
+    if (!dc) return;
+    if (sc.type === 'checkbox' || sc.type === 'radio') dc.checked = sc.checked;
+    else dc.value = sc.value;
+  });
+  ghost.classList.add('drag-ghost');
+  ghost.style.left = rect.left + 'px';
+  ghost.style.top = rect.top + 'px';
+  ghost.style.width = rect.width + 'px';
+  ghost.style.height = rect.height + 'px';
+  document.body.appendChild(ghost);
+
+  itemEl.classList.add('drag-placeholder');
+  document.body.classList.add('is-dragging');
+
+  const onMove = ev => {
+    ghost.style.top = (ev.clientY - offsetY) + 'px';
+    if (ev.clientY < 64) window.scrollBy(0, -10);
+    else if (ev.clientY > window.innerHeight - 64) window.scrollBy(0, 10);
+
+    const others = Array.from(listEl.children).filter(c => c !== itemEl);
+    let targetIdx = 0;
+    for (let i = 0; i < others.length; i++) {
+      const r = others[i].getBoundingClientRect();
+      if (r.top + r.height / 2 < ev.clientY) {
+        targetIdx = i + 1;
+      } else {
+        break;
+      }
+    }
+
+    if (targetIdx !== curIdx) {
+      listEl.insertBefore(itemEl, others[targetIdx] || null);
+      const liveItems = getItems();
+      const [moved] = liveItems.splice(curIdx, 1);
+      liveItems.splice(targetIdx, 0, moved);
+      curIdx = targetIdx;
+      if (onLiveSwap) onLiveSwap();
+    }
+  };
+
+  const onEnd = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    ghost.remove();
+    itemEl.classList.remove('drag-placeholder');
+    document.body.classList.remove('is-dragging');
+    isPointerDragging = false;
+    if (curIdx !== origIdx && onCommit) {
+      onCommit();
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+}
+
+function updateUpstreamOrderBadges() {
+  const list = document.getElementById('upstreamList');
+  if (!list) return;
+  Array.from(list.children).forEach((card, i) => {
+    const badge = card.querySelector('.upstream-order-badge');
+    if (!badge) return;
+    badge.className = 'badge upstream-order-badge ' + (i === 0 ? 'badge-admin' : 'badge-stopped');
+    badge.textContent = i === 0 ? '#1 · 默认' : `#${i + 1}`;
+  });
+}
 
 function renderUpstreams() {
   const list = document.getElementById('upstreamList');
   list.innerHTML = '';
   const upstreams = (state.settings && state.settings.upstreams) || [];
+  const countBadge = document.getElementById('upstreamCountBadge');
+  if (countBadge) countBadge.textContent = `${upstreams.length} 个`;
 
   upstreams.forEach((u, idx) => {
     const card = document.createElement('div');
     card.className = 'upstream-item';
-    card.draggable = false;
-
-    card.addEventListener('dragstart', e => {
-      dragSrcIdx = idx;
-      card.classList.add('dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(idx));
-      }
-    });
-    card.addEventListener('dragend', () => {
-      card.draggable = false;
-      card.classList.remove('dragging');
-      dragSrcIdx = -1;
-      list.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-    });
-    card.addEventListener('dragover', e => {
-      if (dragSrcIdx === -1 || dragSrcIdx === idx) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      card.classList.add('drag-over');
-    });
-    card.addEventListener('dragleave', () => {
-      card.classList.remove('drag-over');
-    });
-    card.addEventListener('drop', e => {
-      if (dragSrcIdx === -1 || dragSrcIdx === idx) return;
-      e.preventDefault();
-      card.classList.remove('drag-over');
-      const from = dragSrcIdx;
-      dragSrcIdx = -1;
-      const [moved] = upstreams.splice(from, 1);
-      upstreams.splice(idx, 0, moved);
-      afterReorderUpstreams();
-    });
 
     const head = document.createElement('div');
     head.className = 'upstream-head';
@@ -1043,13 +1318,20 @@ function renderUpstreams() {
 
     const handle = document.createElement('span');
     handle.className = 'drag-handle';
-    handle.title = '按住拖动排序';
+    handle.title = '按住拖动实时排序';
     handle.textContent = '⋮⋮';
-    handle.addEventListener('mousedown', () => { card.draggable = true; });
-    handle.addEventListener('mouseup', () => { card.draggable = false; });
+    handle.addEventListener('pointerdown', e => {
+      startPointerReorder(e, {
+        listEl: list,
+        itemEl: card,
+        getItems: () => (state.settings && state.settings.upstreams) || [],
+        onLiveSwap: updateUpstreamOrderBadges,
+        onCommit: afterReorderUpstreams,
+      });
+    });
 
     const orderBadge = document.createElement('span');
-    orderBadge.className = idx === 0 ? 'badge badge-admin' : 'badge badge-stopped';
+    orderBadge.className = 'badge upstream-order-badge ' + (idx === 0 ? 'badge-admin' : 'badge-stopped');
     orderBadge.textContent = idx === 0 ? '#1 · 默认' : `#${idx + 1}`;
 
     headLeft.appendChild(handle);
@@ -1273,20 +1555,28 @@ async function afterReorderUpstreams() {
     showToast('已调整顺序，填写完成后请点击「保存并应用」');
     return;
   }
+  const seq = ++reorderSaveSeq;
   const { data } = await api('/api/settings', {
     method: 'POST',
     body: JSON.stringify({ settings: collectSettingsFromForm(), apply: false }),
   });
   if (data && data.ok) {
-    state.settings = data.settings;
-    state.folderStats = data.folderStats || state.folderStats;
+    if (seq === reorderSaveSeq && !isPointerDragging) {
+      state.settings = data.settings;
+      state.folderStats = data.folderStats || state.folderStats;
+      renderUpstreams();
+      renderDefaultNewUpstreamSelect();
+      renderFolders();
+      renderConnFilterOptions();
+    }
     showToast('策略顺序已保存');
-  } else {
+  } else if (seq === reorderSaveSeq) {
     showToast((data && data.error) || '已调整顺序，请点击「保存并应用」', 'err');
   }
 }
 
 function addUpstream() {
+  setSectionCollapsed('upstreams', false, true);
   const upstreams = state.settings.upstreams || (state.settings.upstreams = []);
   const id = 'up-' + Date.now();
   const idx = upstreams.length + 1;
@@ -1347,71 +1637,42 @@ function renderDefaultNewUpstreamSelect() {
   }
 }
 
-let dragFolderSrcIdx = -1;
-
 function renderFolders() {
   const list = document.getElementById('folderList');
   list.innerHTML = '';
   const folders = (state.settings && state.settings.folders) || [];
   const upstreams = (state.settings && state.settings.upstreams) || [];
+  const countBadge = document.getElementById('folderCountBadge');
+  if (countBadge) countBadge.textContent = `${folders.length} 条`;
   const statsMap = {};
   for (const st of (state.folderStats || [])) {
-    statsMap[normLower(st.path)] = st;
+    statsMap[ruleKey(st.path)] = st;
   }
 
   if (folders.length === 0) {
-    list.innerHTML = '<div class="empty">暂未添加规则，点击上方「+ 选择文件夹」或「+ 选择 .exe」添加需要走代理的程序或目录</div>';
+    list.innerHTML = '<div class="empty">暂未添加规则，可选择文件夹 / .exe，或输入通配符（如 app-*）、进程名（app.exe）、regex:正则</div>';
     return;
   }
 
   folders.forEach((f, idx) => {
     const row = document.createElement('div');
     row.className = 'folder-item';
-    row.draggable = false;
-
-    row.addEventListener('dragstart', e => {
-      dragFolderSrcIdx = idx;
-      row.classList.add('dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(idx));
-      }
-    });
-    row.addEventListener('dragend', () => {
-      row.draggable = false;
-      row.classList.remove('dragging');
-      dragFolderSrcIdx = -1;
-      list.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-    });
-    row.addEventListener('dragover', e => {
-      if (dragFolderSrcIdx === -1 || dragFolderSrcIdx === idx) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      row.classList.add('drag-over');
-    });
-    row.addEventListener('dragleave', () => {
-      row.classList.remove('drag-over');
-    });
-    row.addEventListener('drop', e => {
-      if (dragFolderSrcIdx === -1 || dragFolderSrcIdx === idx) return;
-      e.preventDefault();
-      row.classList.remove('drag-over');
-      const from = dragFolderSrcIdx;
-      dragFolderSrcIdx = -1;
-      const [moved] = folders.splice(from, 1);
-      folders.splice(idx, 0, moved);
-      afterReorderFolders();
-    });
 
     const main = document.createElement('div');
     main.className = 'folder-main';
 
     const handle = document.createElement('span');
     handle.className = 'drag-handle';
-    handle.title = '按住拖动排序';
+    handle.title = '按住拖动实时排序';
     handle.textContent = '⋮⋮';
-    handle.addEventListener('mousedown', () => { row.draggable = true; });
-    handle.addEventListener('mouseup', () => { row.draggable = false; });
+    handle.addEventListener('pointerdown', e => {
+      startPointerReorder(e, {
+        listEl: list,
+        itemEl: row,
+        getItems: () => (state.settings && state.settings.folders) || [],
+        onCommit: afterReorderFolders,
+      });
+    });
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
@@ -1452,10 +1713,38 @@ function renderFolders() {
     downBtn.disabled = idx === folders.length - 1;
     downBtn.onclick = () => moveFolder(idx, 1);
 
-    const st = statsMap[normLower(f.path)];
-    const isFileRule = (st && st.isFile) || isExePath(f.path);
+    const st = statsMap[ruleKey(f.path)];
+    const kind = (st && st.kind) || detectRuleKind(f.path);
     const statBadge = document.createElement('span');
-    if (isFileRule) {
+    if (kind === 'regex') {
+      if (st && st.valid === false) {
+        statBadge.className = 'badge badge-warn';
+        statBadge.textContent = '正则无效';
+        if (st.error) statBadge.title = st.error;
+      } else {
+        statBadge.className = 'badge badge-admin';
+        statBadge.textContent = '正则';
+      }
+    } else if (kind === 'process_name') {
+      statBadge.className = 'badge badge-admin';
+      statBadge.textContent = '进程名';
+    } else if (kind === 'wildcard_exe') {
+      if (st && st.exists) {
+        statBadge.className = 'badge badge-admin';
+        statBadge.textContent = `通配程序 · ${st.exeCount}${st.truncated ? '+' : ''} exe`;
+      } else {
+        statBadge.className = 'badge badge-warn';
+        statBadge.textContent = '通配程序 · 未命中本地';
+      }
+    } else if (kind === 'wildcard_folder') {
+      if (st && st.exists) {
+        statBadge.className = 'badge badge-admin';
+        statBadge.textContent = `通配目录 · ${st.matchCount || 0} 目录 / ${st.exeCount}${st.truncated ? '+' : ''} exe`;
+      } else {
+        statBadge.className = 'badge badge-warn';
+        statBadge.textContent = '通配目录 · 未命中本地';
+      }
+    } else if (kind === 'exe') {
       if (st && st.exists) {
         statBadge.className = 'badge badge-admin';
         statBadge.textContent = '单程序';
@@ -1521,15 +1810,19 @@ function moveFolder(idx, delta) {
 
 async function afterReorderFolders() {
   renderFolders();
+  const seq = ++reorderSaveSeq;
   const { data } = await api('/api/settings', {
     method: 'POST',
     body: JSON.stringify({ settings: collectSettingsFromForm(), apply: false }),
   });
   if (data && data.ok) {
-    state.settings = data.settings;
-    state.folderStats = data.folderStats || state.folderStats;
+    if (seq === reorderSaveSeq && !isPointerDragging) {
+      state.settings = data.settings;
+      state.folderStats = data.folderStats || state.folderStats;
+      renderFolders();
+    }
     showToast('目录顺序已保存');
-  } else {
+  } else if (seq === reorderSaveSeq) {
     showToast((data && data.error) || '已调整顺序，请点击「保存并应用」', 'err');
   }
 }
@@ -1610,11 +1903,14 @@ async function saveSettings(apply = true, silentFolder = false) {
 }
 
 async function addFolderPath(path) {
-  const p = (path || '').trim().replace(/^"+|"+$/g, '');
+  let p = String(path || '').trim();
+  if (!isRegexRule(p)) {
+    p = p.replace(/^"+|"+$/g, '').trim();
+  }
   if (!p) return;
-  const key = normLower(p);
-  if ((state.settings.folders || []).some(f => normLower(f.path) === key)) {
-    showToast('该路径已在列表中', 'err');
+  const key = ruleKey(p);
+  if ((state.settings.folders || []).some(f => ruleKey(f.path) === key)) {
+    showToast('该规则已在列表中', 'err');
     return;
   }
   const sel = document.getElementById('defaultNewUpstream');
@@ -1725,6 +2021,7 @@ function renderConnFilterOptions() {
 }
 
 function switchTab(tab) {
+  setSectionCollapsed('monitor', false, true);
   activeTab = tab;
   document.getElementById('tabConn').className = 'tab' + (tab === 'conn' ? ' active' : '');
   document.getElementById('tabLogs').className = 'tab' + (tab === 'logs' ? ' active' : '');
@@ -1747,6 +2044,76 @@ async function refreshConnections() {
   renderConnections();
 }
 
+let connSort = { key: '', dir: '' };
+
+function toggleConnSort(key) {
+  const natural = key === 'traffic' ? 'desc' : 'asc';
+  const opposite = natural === 'desc' ? 'asc' : 'desc';
+  if (connSort.key !== key) {
+    connSort = { key, dir: natural };
+  } else if (connSort.dir === natural) {
+    connSort = { key, dir: opposite };
+  } else {
+    connSort = { key: '', dir: '' };
+  }
+  updateConnSortHeaders();
+  renderConnections();
+}
+
+function updateConnSortHeaders() {
+  document.querySelectorAll('#panelConn th.sortable').forEach(th => {
+    const key = th.getAttribute('data-sort');
+    const ind = th.querySelector('.sort-ind');
+    const active = connSort.key === key && !!connSort.dir;
+    th.classList.toggle('sort-active', active);
+    if (!active) {
+      th.setAttribute('aria-sort', 'none');
+      if (ind) ind.textContent = '⇅';
+    } else if (connSort.dir === 'asc') {
+      th.setAttribute('aria-sort', 'ascending');
+      if (ind) ind.textContent = '▲';
+    } else {
+      th.setAttribute('aria-sort', 'descending');
+      if (ind) ind.textContent = '▼';
+    }
+  });
+}
+
+function connSortValue(c, key) {
+  const m = c.metadata || {};
+  if (key === 'process') return String(m.processPath || m.process || '').toLowerCase();
+  if (key === 'dst') {
+    const host = m.host || m.destinationIP || '';
+    return (m.destinationPort ? `${host}:${m.destinationPort}` : host).toLowerCase();
+  }
+  if (key === 'network') return String(m.network || '').toUpperCase();
+  if (key === 'policy') return (c.chains || []).join(' → ').toLowerCase();
+  if (key === 'traffic') return (Number(c.upload) || 0) + (Number(c.download) || 0);
+  return '';
+}
+
+function sortConnections(list) {
+  if (!connSort.key || !connSort.dir) return list;
+  const key = connSort.key;
+  const mul = connSort.dir === 'asc' ? 1 : -1;
+  return list
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      let cmp = 0;
+      if (key === 'traffic') {
+        cmp = connSortValue(a.item, 'traffic') - connSortValue(b.item, 'traffic');
+        if (cmp === 0) {
+          cmp = (Number(a.item.download) || 0) - (Number(b.item.download) || 0);
+        }
+      } else {
+        cmp = connSortValue(a.item, key).localeCompare(connSortValue(b.item, key));
+      }
+      if (cmp !== 0) return cmp * mul;
+      return a.idx - b.idx;
+    })
+    .map(x => x.item);
+}
+
 function renderConnections() {
   const tbody = document.getElementById('connBody');
   const filter = document.getElementById('connFilter').value || 'all';
@@ -1760,6 +2127,7 @@ function renderConnections() {
     const targetName = filter.slice('policy:'.length);
     list = list.filter(c => (c.chains || []).includes(targetName));
   }
+  list = sortConnections(list);
 
   if (list.length === 0) {
     const msg = (!state || !state.core || !state.core.running)
@@ -1869,6 +2237,7 @@ async function refreshLogs() {
   } catch (e) {
     applyTheme('system');
   }
+  restoreCollapsedSections();
   await loadState();
   refreshConnections();
   setInterval(async () => {

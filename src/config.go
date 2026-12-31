@@ -33,13 +33,29 @@ type FolderRule struct {
 	UpstreamID string `json:"upstream_id"`
 }
 
-// FolderStat holds runtime inspection info for a folder or single .exe rule.
+// RuleKind describes how a folder/program rule pattern is matched.
+type RuleKind string
+
+const (
+	RuleKindFolder         RuleKind = "folder"
+	RuleKindExe            RuleKind = "exe"
+	RuleKindProcessName    RuleKind = "process_name"
+	RuleKindWildcardExe    RuleKind = "wildcard_exe"
+	RuleKindWildcardFolder RuleKind = "wildcard_folder"
+	RuleKindRegex          RuleKind = "regex"
+)
+
+// FolderStat holds runtime inspection info for a folder, .exe, wildcard, process name, or regex rule.
 type FolderStat struct {
-	Path      string `json:"path"`
-	Exists    bool   `json:"exists"`
-	IsFile    bool   `json:"isFile,omitempty"`
-	ExeCount  int    `json:"exeCount"`
-	Truncated bool   `json:"truncated"`
+	Path       string   `json:"path"`
+	Kind       RuleKind `json:"kind,omitempty"`
+	Exists     bool     `json:"exists"`
+	IsFile     bool     `json:"isFile,omitempty"`
+	MatchCount int      `json:"matchCount,omitempty"`
+	ExeCount   int      `json:"exeCount"`
+	Truncated  bool     `json:"truncated"`
+	Valid      bool     `json:"valid"`
+	Error      string   `json:"error,omitempty"`
 }
 
 // Settings holds persisted application preferences (settings.json).
@@ -175,11 +191,14 @@ func NormalizeSettings(s Settings) Settings {
 	cleanFolders := make([]FolderRule, 0, len(s.Folders))
 	seenFolders := make(map[string]bool)
 	for _, f := range s.Folders {
-		p := NormalizeFolderPath(f.Path)
+		p := NormalizeRulePath(f.Path)
 		if p == "" {
 			continue
 		}
 		key := strings.ToLower(p)
+		if IsRegexRule(p) {
+			key = p
+		}
 		if seenFolders[key] {
 			continue
 		}
@@ -229,6 +248,13 @@ func ValidateSettings(s Settings) error {
 		}
 		if u.Port <= 0 || u.Port > 65535 {
 			return fmt.Errorf("策略 %q 的端口必须在 1-65535 之间", name)
+		}
+	}
+	for _, f := range s.Folders {
+		if IsRegexRule(f.Path) {
+			if err := ValidateRegexRule(f.Path); err != nil {
+				return fmt.Errorf("正则规则 %q 无效: %w", f.Path, err)
+			}
 		}
 	}
 	return nil
@@ -321,13 +347,187 @@ func FolderToProcessPathRegex(folder string) string {
 	return `(?i)^` + strings.Join(parts, `[\\/]`) + `[\\/].+$`
 }
 
-// IsExeRulePath returns true when path targets a single .exe executable file.
-func IsExeRulePath(path string) bool {
-	clean := NormalizeFolderPath(path)
-	if clean == "" {
-		return false
+// IsRegexRule returns true when raw uses the explicit "regex:" prefix.
+func IsRegexRule(raw string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "regex:")
+}
+
+// ExtractRegexBody returns the trimmed regex expression after the "regex:" prefix.
+func ExtractRegexBody(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) < 6 {
+		return ""
 	}
-	return strings.EqualFold(filepath.Ext(clean), ".exe")
+	return strings.TrimSpace(s[6:])
+}
+
+// NormalizeRulePath preserves "regex:" rule bodies intact while cleaning file/folder/wildcard paths.
+func NormalizeRulePath(raw string) string {
+	if IsRegexRule(raw) {
+		return "regex:" + ExtractRegexBody(raw)
+	}
+	return NormalizeFolderPath(raw)
+}
+
+// ValidateRegexRule verifies that a "regex:" rule is non-empty, comma-free, and valid RE2.
+func ValidateRegexRule(raw string) error {
+	body := ExtractRegexBody(raw)
+	if body == "" {
+		return errors.New("正则内容不能为空")
+	}
+	if strings.Contains(body, ",") {
+		return errors.New("正则中不能包含英文逗号 ','（会破坏 Mihomo 规则语法，请改用 \\x2c）")
+	}
+	if _, err := regexp.Compile(body); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ClassifyRulePath determines how a rule string should be compiled and displayed.
+func ClassifyRulePath(raw string) RuleKind {
+	if IsRegexRule(raw) {
+		return RuleKindRegex
+	}
+	clean := NormalizeFolderPath(raw)
+	if clean == "" {
+		return RuleKindFolder
+	}
+	hasSep := strings.ContainsAny(clean, `\/`)
+	hasWild := strings.ContainsAny(clean, "*?")
+	isExe := strings.EqualFold(filepath.Ext(clean), ".exe")
+
+	if !hasSep && isExe {
+		return RuleKindProcessName
+	}
+	if hasWild && isExe {
+		return RuleKindWildcardExe
+	}
+	if hasWild {
+		return RuleKindWildcardFolder
+	}
+	if isExe {
+		return RuleKindExe
+	}
+	return RuleKindFolder
+}
+
+// IsExeRulePath returns true only when path targets a single exact .exe executable file.
+func IsExeRulePath(path string) bool {
+	return ClassifyRulePath(path) == RuleKindExe
+}
+
+func escapeLiteralSegment(lit string) string {
+	q := regexp.QuoteMeta(lit)
+	q = strings.ReplaceAll(q, `\(`, `\x28`)
+	q = strings.ReplaceAll(q, `\)`, `\x29`)
+	q = strings.ReplaceAll(q, `(`, `\x28`)
+	q = strings.ReplaceAll(q, `)`, `\x29`)
+	q = strings.ReplaceAll(q, `,`, `\x2c`)
+	return q
+}
+
+func wildcardSegmentToRegex(seg string) string {
+	var b strings.Builder
+	litStart := 0
+	flushLit := func(end int) {
+		if end > litStart {
+			b.WriteString(escapeLiteralSegment(seg[litStart:end]))
+		}
+	}
+	for i := 0; i < len(seg); {
+		switch seg[i] {
+		case '*':
+			flushLit(i)
+			if i+1 < len(seg) && seg[i+1] == '*' {
+				b.WriteString(".*")
+				i += 2
+			} else {
+				b.WriteString(`[^\\/]*`)
+				i++
+			}
+			litStart = i
+		case '?':
+			flushLit(i)
+			b.WriteString(`[^\\/]`)
+			i++
+			litStart = i
+		default:
+			i++
+		}
+	}
+	flushLit(len(seg))
+	return b.String()
+}
+
+// WildcardToProcessPathRegex builds a case-insensitive RE2 regex from a path pattern
+// supporting *, **, and ?. When isExe is true it anchors at end ($); otherwise it matches
+// any executable under the matched directories ([\\/].+$).
+func WildcardToProcessPathRegex(pattern string, isExe bool) string {
+	clean := NormalizeFolderPath(pattern)
+	if clean == "" {
+		return ""
+	}
+	rawParts := strings.FieldsFunc(clean, func(r rune) bool {
+		return r == '\\' || r == '/'
+	})
+	parts := make([]string, 0, len(rawParts))
+	for _, seg := range rawParts {
+		if seg != "" {
+			parts = append(parts, seg)
+		}
+	}
+	if !isExe {
+		for len(parts) > 0 && parts[len(parts)-1] == "**" {
+			parts = parts[:len(parts)-1]
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("(?i)^")
+	afterGlobStar := false
+	for i, seg := range parts {
+		isLast := i == len(parts)-1
+		if seg == "**" {
+			if i == 0 {
+				if isLast {
+					b.WriteString(".*")
+				} else {
+					b.WriteString(`(?:.*[\\/])?`)
+				}
+			} else if isLast {
+				b.WriteString(`[\\/].*`)
+			} else {
+				b.WriteString(`(?:[\\/].*)?[\\/]`)
+			}
+			afterGlobStar = true
+			continue
+		}
+		if i > 0 && !afterGlobStar {
+			b.WriteString(`[\\/]`)
+		}
+		b.WriteString(wildcardSegmentToRegex(seg))
+		afterGlobStar = false
+	}
+	if isExe {
+		b.WriteByte('$')
+	} else {
+		b.WriteString(`[\\/].+$`)
+	}
+	return b.String()
+}
+
+// ProcessNameToRegex builds a case-insensitive RE2 regex matching a process basename
+// (optionally with wildcards such as tool-*.exe) at the end of a full path.
+func ProcessNameToRegex(name string) string {
+	clean := NormalizeFolderPath(name)
+	if clean == "" {
+		return ""
+	}
+	return `(?i)(?:^|[\\/])` + wildcardSegmentToRegex(clean) + `$`
 }
 
 // ExeToProcessPathRegex builds a case-insensitive RE2 regex matching a single
@@ -349,13 +549,7 @@ func ExeToProcessPathRegex(exePath string) string {
 		if seg == "" {
 			continue
 		}
-		q := regexp.QuoteMeta(seg)
-		q = strings.ReplaceAll(q, `\(`, `\x28`)
-		q = strings.ReplaceAll(q, `\)`, `\x29`)
-		q = strings.ReplaceAll(q, `(`, `\x28`)
-		q = strings.ReplaceAll(q, `)`, `\x29`)
-		q = strings.ReplaceAll(q, `,`, `\x2c`)
-		parts = append(parts, q)
+		parts = append(parts, escapeLiteralSegment(seg))
 	}
 	if len(parts) == 0 {
 		return ""
@@ -363,13 +557,61 @@ func ExeToProcessPathRegex(exePath string) string {
 	return `(?i)^` + strings.Join(parts, `[\\/]`) + `$`
 }
 
-// RuleToProcessPathRegex builds a PROCESS-PATH-REGEX for either a single .exe
-// file (exact match) or a directory (recursive match).
-func RuleToProcessPathRegex(path string) string {
-	if IsExeRulePath(path) {
-		return ExeToProcessPathRegex(path)
+// RuleToMihomoClause converts a rule string into a Mihomo (ruleType, pattern, ok) tuple.
+func RuleToMihomoClause(raw string) (string, string, bool) {
+	norm := NormalizeRulePath(raw)
+	if norm == "" {
+		return "", "", false
 	}
-	return FolderToProcessPathRegex(path)
+	switch ClassifyRulePath(norm) {
+	case RuleKindFolder:
+		rx := FolderToProcessPathRegex(norm)
+		return "PROCESS-PATH-REGEX", rx, rx != ""
+	case RuleKindExe:
+		rx := ExeToProcessPathRegex(norm)
+		return "PROCESS-PATH-REGEX", rx, rx != ""
+	case RuleKindWildcardExe:
+		rx := WildcardToProcessPathRegex(norm, true)
+		return "PROCESS-PATH-REGEX", rx, rx != ""
+	case RuleKindWildcardFolder:
+		rx := WildcardToProcessPathRegex(norm, false)
+		return "PROCESS-PATH-REGEX", rx, rx != ""
+	case RuleKindProcessName:
+		if !strings.ContainsAny(norm, "*?,()") {
+			return "PROCESS-NAME", norm, true
+		}
+		rx := ProcessNameToRegex(norm)
+		return "PROCESS-PATH-REGEX", rx, rx != ""
+	case RuleKindRegex:
+		if err := ValidateRegexRule(norm); err != nil {
+			return "", "", false
+		}
+		return "PROCESS-PATH-REGEX", ExtractRegexBody(norm), true
+	default:
+		return "", "", false
+	}
+}
+
+// RuleToProcessPathRegex returns a PROCESS-PATH-REGEX string for any rule kind.
+func RuleToProcessPathRegex(path string) string {
+	norm := NormalizeRulePath(path)
+	switch ClassifyRulePath(norm) {
+	case RuleKindExe:
+		return ExeToProcessPathRegex(norm)
+	case RuleKindWildcardExe:
+		return WildcardToProcessPathRegex(norm, true)
+	case RuleKindWildcardFolder:
+		return WildcardToProcessPathRegex(norm, false)
+	case RuleKindProcessName:
+		return ProcessNameToRegex(norm)
+	case RuleKindRegex:
+		if ValidateRegexRule(norm) == nil {
+			return ExtractRegexBody(norm)
+		}
+		return ""
+	default:
+		return FolderToProcessPathRegex(norm)
+	}
 }
 
 // yamlSingleQuote wraps s in YAML single quotes, escaping internal single quotes.
@@ -566,10 +808,31 @@ func GenerateMihomoYAML(s Settings, controllerAddr, dnsAddr, secret string) stri
 		fmt.Fprintf(&b, "  - %s\n", yamlSingleQuote(r))
 	}
 
+	rulePriority := func(k RuleKind) int {
+		switch k {
+		case RuleKindExe:
+			return 0
+		case RuleKindWildcardExe:
+			return 1
+		case RuleKindProcessName:
+			return 2
+		case RuleKindFolder:
+			return 3
+		case RuleKindWildcardFolder:
+			return 4
+		case RuleKindRegex:
+			return 5
+		default:
+			return 6
+		}
+	}
+
 	type resolvedFolder struct {
 		normPath string
-		isFile   bool
-		regex    string
+		kind     RuleKind
+		priority int
+		ruleType string
+		pattern  string
 		upstream UpstreamConfig
 	}
 	resolved := make([]resolvedFolder, 0, len(s.Folders))
@@ -577,37 +840,43 @@ func GenerateMihomoYAML(s Settings, controllerAddr, dnsAddr, secret string) stri
 		if !f.Enabled {
 			continue
 		}
-		norm := NormalizeFolderPath(f.Path)
-		rx := RuleToProcessPathRegex(norm)
-		if rx == "" {
+		norm := NormalizeRulePath(f.Path)
+		ruleType, pattern, ok := RuleToMihomoClause(norm)
+		if !ok {
 			continue
 		}
+		kind := ClassifyRulePath(norm)
 		up, ok := FindUpstream(s, f.UpstreamID)
 		if !ok {
 			up = s.Upstreams[0]
 		}
 		resolved = append(resolved, resolvedFolder{
 			normPath: norm,
-			isFile:   IsExeRulePath(norm),
-			regex:    rx,
+			kind:     kind,
+			priority: rulePriority(kind),
+			ruleType: ruleType,
+			pattern:  pattern,
 			upstream: up,
 		})
 	}
 
-	// Sort single .exe rules ahead of folder rules, and deeper subfolders ahead of parent folders.
+	// Priority: exact exe > wildcard exe > process name > folder (deeper first) > wildcard folder (deeper first) > regex (user order).
 	sort.SliceStable(resolved, func(i, j int) bool {
-		if resolved[i].isFile != resolved[j].isFile {
-			return resolved[i].isFile
+		if resolved[i].priority != resolved[j].priority {
+			return resolved[i].priority < resolved[j].priority
 		}
-		return len(resolved[i].normPath) > len(resolved[j].normPath)
+		if resolved[i].kind == RuleKindFolder || resolved[i].kind == RuleKindWildcardFolder {
+			return len(resolved[i].normPath) > len(resolved[j].normPath)
+		}
+		return false
 	})
 
 	for _, rf := range resolved {
 		if rf.upstream.BlockQUIC {
-			quicRule := fmt.Sprintf("AND,((NETWORK,udp),(DST-PORT,443),(PROCESS-PATH-REGEX,%s)),REJECT", rf.regex)
+			quicRule := fmt.Sprintf("AND,((NETWORK,udp),(DST-PORT,443),(%s,%s)),REJECT", rf.ruleType, rf.pattern)
 			fmt.Fprintf(&b, "  - %s\n", yamlSingleQuote(quicRule))
 		}
-		rule := fmt.Sprintf("PROCESS-PATH-REGEX,%s,%s", rf.regex, rf.upstream.Name)
+		rule := fmt.Sprintf("%s,%s,%s", rf.ruleType, rf.pattern, rf.upstream.Name)
 		fmt.Fprintf(&b, "  - %s\n", yamlSingleQuote(rule))
 	}
 
@@ -615,19 +884,181 @@ func GenerateMihomoYAML(s Settings, controllerAddr, dnsAddr, secret string) stri
 	return b.String()
 }
 
-// InspectFolder checks whether a folder or single .exe rule exists and counts .exe files.
+func splitPathSegments(clean string) []string {
+	rawParts := strings.FieldsFunc(clean, func(r rune) bool {
+		return r == '\\' || r == '/'
+	})
+	parts := make([]string, 0, len(rawParts))
+	for _, seg := range rawParts {
+		if seg != "" {
+			parts = append(parts, seg)
+		}
+	}
+	return parts
+}
+
+func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
+	isExe := kind == RuleKindWildcardExe
+	stat := FolderStat{
+		Path:   norm,
+		Kind:   kind,
+		IsFile: isExe,
+		Valid:  true,
+	}
+	parts := splitPathSegments(norm)
+	if !isExe {
+		for len(parts) > 0 && parts[len(parts)-1] == "**" {
+			parts = parts[:len(parts)-1]
+		}
+	}
+	if len(parts) == 0 {
+		return stat
+	}
+
+	prefixLen := 0
+	hasGlobStar := false
+	for _, seg := range parts {
+		if seg == "**" {
+			hasGlobStar = true
+		}
+	}
+	for prefixLen < len(parts) && !strings.ContainsAny(parts[prefixLen], "*?") {
+		prefixLen++
+	}
+	if prefixLen == 0 {
+		return stat
+	}
+
+	baseDir := strings.Join(parts[:prefixLen], `\`)
+	if prefixLen == 1 && strings.HasSuffix(parts[0], ":") {
+		baseDir += `\`
+	}
+	info, err := os.Stat(baseDir)
+	if err != nil || !info.IsDir() {
+		return stat
+	}
+
+	exactRe, err := regexp.Compile(WildcardToProcessPathRegex(norm, true))
+	if err != nil {
+		stat.Valid = false
+		stat.Error = err.Error()
+		return stat
+	}
+	var folderFilesRe *regexp.Regexp
+	if !isExe {
+		folderFilesRe, err = regexp.Compile(WildcardToProcessPathRegex(norm, false))
+		if err != nil {
+			stat.Valid = false
+			stat.Error = err.Error()
+			return stat
+		}
+	}
+
+	var segRes []*regexp.Regexp
+	if !hasGlobStar {
+		segRes = make([]*regexp.Regexp, len(parts))
+		for i, seg := range parts {
+			re, compErr := regexp.Compile("(?i)^" + wildcardSegmentToRegex(seg) + "$")
+			if compErr != nil {
+				hasGlobStar = true
+				break
+			}
+			segRes[i] = re
+		}
+	}
+
+	const maxVisited = 5000
+	visited := 0
+	stopWalk := errors.New("limit reached")
+	baseNorm := strings.TrimRight(baseDir, `\/`)
+
+	_ = filepath.WalkDir(baseDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		visited++
+		if visited > maxVisited {
+			stat.Truncated = true
+			return stopWalk
+		}
+
+		if p == baseDir || p == baseNorm {
+			return nil
+		}
+
+		rel, relErr := filepath.Rel(baseDir, p)
+		if relErr != nil {
+			return nil
+		}
+		relParts := splitPathSegments(rel)
+
+		if d.IsDir() {
+			if !hasGlobStar && len(relParts) > 0 {
+				depthIdx := prefixLen + len(relParts) - 1
+				if isExe && depthIdx >= len(parts)-1 {
+					return filepath.SkipDir
+				}
+				if depthIdx < len(parts) && !segRes[depthIdx].MatchString(relParts[len(relParts)-1]) {
+					return filepath.SkipDir
+				}
+			}
+			if !isExe && exactRe.MatchString(p) {
+				stat.MatchCount++
+			}
+			return nil
+		}
+
+		if isExe {
+			if exactRe.MatchString(p) {
+				stat.MatchCount++
+				stat.ExeCount++
+			}
+			return nil
+		}
+
+		if strings.EqualFold(filepath.Ext(d.Name()), ".exe") && folderFilesRe.MatchString(p) {
+			stat.ExeCount++
+		}
+		return nil
+	})
+
+	stat.Exists = stat.MatchCount > 0
+	return stat
+}
+
+// InspectFolder checks whether a folder, single .exe, wildcard, process name, or regex rule is valid and matches local paths.
 func InspectFolder(folder string) FolderStat {
-	stat := FolderStat{Path: folder}
-	if IsExeRulePath(folder) {
+	norm := NormalizeRulePath(folder)
+	kind := ClassifyRulePath(norm)
+	stat := FolderStat{Path: norm, Kind: kind, Valid: true}
+
+	switch kind {
+	case RuleKindRegex:
+		if err := ValidateRegexRule(norm); err != nil {
+			stat.Valid = false
+			stat.Exists = false
+			stat.Error = err.Error()
+			return stat
+		}
+		stat.Exists = true
+		return stat
+	case RuleKindProcessName:
 		stat.IsFile = true
-		info, err := os.Stat(folder)
+		stat.Exists = true
+		return stat
+	case RuleKindExe:
+		stat.IsFile = true
+		info, err := os.Stat(norm)
 		if err == nil && !info.IsDir() {
 			stat.Exists = true
 			stat.ExeCount = 1
 		}
 		return stat
+	case RuleKindWildcardExe, RuleKindWildcardFolder:
+		return inspectWildcardRule(norm, kind)
 	}
-	info, err := os.Stat(folder)
+
+	info, err := os.Stat(norm)
 	if err != nil || !info.IsDir() {
 		return stat
 	}
@@ -636,7 +1067,7 @@ func InspectFolder(folder string) FolderStat {
 	const maxVisited = 5000
 	visited := 0
 	stopWalk := errors.New("limit reached")
-	_ = filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(norm, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -662,10 +1093,10 @@ func InspectFolders(folders []FolderRule) []FolderStat {
 	return out
 }
 
-// HasEnabledFolder returns true if at least one folder rule is enabled.
+// HasEnabledFolder returns true if at least one rule is enabled.
 func HasEnabledFolder(s Settings) bool {
 	for _, f := range s.Folders {
-		if f.Enabled && NormalizeFolderPath(f.Path) != "" {
+		if f.Enabled && NormalizeRulePath(f.Path) != "" {
 			return true
 		}
 	}

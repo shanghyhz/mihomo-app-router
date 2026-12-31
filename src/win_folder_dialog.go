@@ -16,8 +16,16 @@ var (
 	procCoUninitialize   = ole32.NewProc("CoUninitialize")
 	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 	procCoTaskMemFree    = ole32.NewProc("CoTaskMemFree")
-	procLstrlenW         = kernel32.NewProc("lstrlenW")
-	procRtlMoveMemory    = kernel32.NewProc("RtlMoveMemory")
+	procLstrlenW                   = kernel32.NewProc("lstrlenW")
+	procRtlMoveMemory              = kernel32.NewProc("RtlMoveMemory")
+	procGetCurrentThreadId         = kernel32.NewProc("GetCurrentThreadId")
+	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procGetWindowThreadProcessId   = user32.NewProc("GetWindowThreadProcessId")
+	procAttachThreadInput          = user32.NewProc("AttachThreadInput")
+	procBringWindowToTop           = user32.NewProc("BringWindowToTop")
+	procSetWindowPos               = user32.NewProc("SetWindowPos")
+	procShowWindow                 = user32.NewProc("ShowWindow")
+	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
 )
 
 type comGUID struct {
@@ -41,6 +49,18 @@ const (
 	fosForceFileSystem = 0x00000040
 	fosPathMustExist   = 0x00000800
 	fosFileMustExist   = 0x00001000
+
+	wsPopup         = 0x80000000
+	wsExTopmost     = 0x00000008
+	wsExTransparent = 0x00000020
+	wsExToolWindow  = 0x00000080
+	wsExLayered     = 0x00080000
+	lwaAlpha        = 0x00000002
+	swShow          = 5
+	swpNoMove       = 0x0002
+	swpNoSize       = 0x0001
+	swpShowWindow   = 0x0040
+	hwndTopmost     = ^uintptr(0)
 
 	sigdnFileSysPath = 0x80058000
 
@@ -153,7 +173,12 @@ func pickPathDialog(title string, pickFolder bool) (string, bool, error) {
 			}
 		}
 
-		hr, _, _ = syscall.SyscallN(dialog.vtbl[3], uintptr(unsafe.Pointer(dialog)), 0) // Show(NULL)
+		ownerHwnd := createTopmostDialogOwner()
+		if ownerHwnd != 0 {
+			defer procDestroyWindow.Call(ownerHwnd)
+		}
+
+		hr, _, _ = syscall.SyscallN(dialog.vtbl[3], uintptr(unsafe.Pointer(dialog)), ownerHwnd) // Show(ownerHwnd)
 		if uint32(hr) == hrCancelled {
 			ch <- result{canceled: true}
 			return
@@ -189,6 +214,58 @@ func pickPathDialog(title string, pickFolder bool) (string, bool, error) {
 
 	res := <-ch
 	return res.path, res.canceled, res.err
+}
+
+func createTopmostDialogOwner() uintptr {
+	var pt winPoint
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+
+	className, err := syscall.UTF16PtrFromString("STATIC")
+	if err != nil {
+		return 0
+	}
+	title, err := syscall.UTF16PtrFromString("")
+	if err != nil {
+		return 0
+	}
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	exStyle := uintptr(wsExTopmost | wsExToolWindow | wsExLayered | wsExTransparent)
+	hwnd, _, _ := procCreateWindowExW.Call(
+		exStyle,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(title)),
+		wsPopup,
+		uintptr(int32(pt.X)),
+		uintptr(int32(pt.Y)),
+		1, 1,
+		0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return 0
+	}
+
+	procSetLayeredWindowAttributes.Call(hwnd, 0, 0, lwaAlpha)
+	procShowWindow.Call(hwnd, swShow)
+	procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShowWindow)
+
+	fgHwnd, _, _ := procGetForegroundWindow.Call()
+	var fgTid uintptr
+	if fgHwnd != 0 {
+		fgTid, _, _ = procGetWindowThreadProcessId.Call(fgHwnd, 0)
+	}
+	curTid, _, _ := procGetCurrentThreadId.Call()
+
+	attached := false
+	if fgTid != 0 && fgTid != curTid {
+		r, _, _ := procAttachThreadInput.Call(curTid, fgTid, 1)
+		attached = r != 0
+	}
+	procSetForegroundWindow.Call(hwnd)
+	procBringWindowToTop.Call(hwnd)
+	if attached {
+		procAttachThreadInput.Call(curTid, fgTid, 0)
+	}
+	return hwnd
 }
 
 func utf16PtrToString(p uintptr) string {
