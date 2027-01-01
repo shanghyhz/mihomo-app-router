@@ -140,6 +140,13 @@ window.__MAR_FAVICONS = {
     cursor: pointer;
     margin: 0;
   }
+  .header-autostart.disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .header-autostart.disabled input[type="checkbox"] {
+    cursor: not-allowed;
+  }
   header {
     display: flex;
     flex-wrap: wrap;
@@ -179,6 +186,19 @@ window.__MAR_FAVICONS = {
   .badge-stopped { background: var(--card-2); color: var(--muted); border-color: var(--border); }
   .badge-warn { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
   .badge-admin { background: var(--blue-bg); color: var(--blue-text); border-color: rgba(59,130,246,0.3); }
+  button.badge-clickable {
+    cursor: pointer;
+    font-family: inherit;
+    line-height: inherit;
+    transition: filter 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  button.badge-clickable:hover:not(:disabled) {
+    filter: brightness(1.08);
+    border-color: var(--blue);
+  }
+  button.badge-clickable:active:not(:disabled) {
+    transform: translateY(1px);
+  }
   .dot {
     width: 8px;
     height: 8px;
@@ -665,6 +685,90 @@ window.__MAR_FAVICONS = {
   th.sortable.sort-active .sort-ind {
     opacity: 1;
   }
+  th.conn-th {
+    position: relative;
+    padding-right: 16px;
+  }
+  .col-resizer {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 3;
+    touch-action: none;
+  }
+  .col-resizer::after {
+    content: "";
+    position: absolute;
+    top: 22%;
+    bottom: 22%;
+    left: 3px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.12s;
+  }
+  th.conn-th:hover .col-resizer::after,
+  .col-resizer:hover::after,
+  .col-resizer.active::after {
+    background: var(--blue);
+  }
+  body.is-col-resizing,
+  body.is-col-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+  }
+  body.is-col-dragging,
+  body.is-col-dragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
+  }
+  th.col-drag-source {
+    opacity: 0.4;
+    background: var(--blue-bg) !important;
+  }
+  .col-drag-ghost {
+    position: fixed !important;
+    z-index: 9999 !important;
+    pointer-events: none !important;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1.5px solid var(--blue);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    opacity: 0.96;
+  }
+  @media (min-width: 821px) {
+    .conn-table.has-col-widths {
+      table-layout: fixed;
+    }
+    .conn-table.has-col-widths th,
+    .conn-table.has-col-widths td {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .conn-table.has-col-widths td.mono,
+    .conn-table.has-col-widths td.policy-proxy,
+    .conn-table.has-col-widths td.policy-direct,
+    .conn-table.has-col-widths td.policy-reject {
+      white-space: nowrap;
+    }
+    .conn-table.has-col-widths .proc-cell {
+      max-width: none;
+    }
+    .conn-table.has-col-widths .proc-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+  }
   tr:last-child td { border-bottom: none; }
   .mono {
     font-family: Consolas, "Cascadia Mono", monospace;
@@ -719,6 +823,133 @@ window.__MAR_FAVICONS = {
   .toast.ok { border-color: rgba(34,197,94,0.6); }
   .toast.err { border-color: rgba(239,68,68,0.6); }
 
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.58);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    z-index: 1200;
+  }
+  .modal-card {
+    width: min(760px, 100%);
+    max-height: 84vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.36);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .modal-head h3 {
+    margin: 0 0 4px;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .modal-path {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12.5px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .modal-close {
+    padding: 4px 10px;
+    font-size: 18px;
+    line-height: 1.2;
+    min-width: 34px;
+    flex-shrink: 0;
+  }
+  .modal-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--card-3);
+  }
+  .modal-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .modal-body {
+    padding: 14px 20px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 120px;
+  }
+  .exe-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .exe-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: var(--card-2);
+    border: 1px solid var(--border-soft);
+  }
+  .exe-row-info {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .exe-row-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    word-break: break-all;
+  }
+  .exe-row-path {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12.5px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .modal-dirs-details {
+    border: 1px solid var(--border-soft);
+    border-radius: 9px;
+    background: var(--card-3);
+    padding: 8px 12px;
+  }
+  .modal-dirs-details summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    color: var(--muted);
+    font-weight: 500;
+    user-select: none;
+  }
+  .modal-dirs-list {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12.5px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+
   /* Widescreen 2-column dashboard layout */
   @media (min-width: 1360px) {
     body { padding: 24px 28px 56px; }
@@ -755,6 +986,8 @@ window.__MAR_FAVICONS = {
 
     /* Convert live connections table into zero-overflow vertical cards */
     .table-wrap { border: none; background: transparent; overflow-x: visible; }
+    .conn-table { width: 100% !important; table-layout: auto !important; }
+    .conn-table colgroup, .col-resizer { display: none !important; }
     table, tbody, tr, td { display: block; width: 100%; }
     thead { display: none; }
     tbody { display: flex; flex-direction: column; gap: 10px; }
@@ -818,6 +1051,10 @@ window.__MAR_FAVICONS = {
       <span id="adminBadge" class="badge badge-warn">权限检测中</span>
     </div>
     <div class="header-right">
+      <label id="bootAutoStartLabel" class="header-autostart" title="Windows 登录时以管理员权限静默启动到托盘（免 UAC 弹窗、不自动弹浏览器）">
+        <input id="bootAutoStart" type="checkbox" onchange="toggleBootAutoStart(this.checked)" />
+        <span>开机自启</span>
+      </label>
       <label class="header-autostart" title="打开程序时自动拉起 Mihomo 内核">
         <input id="autoStartCore" type="checkbox" onchange="saveSettings(false)" />
         <span>启动时自动开启</span>
@@ -911,7 +1148,7 @@ window.__MAR_FAVICONS = {
               <h2>代理文件夹 / 单程序</h2>
               <span id="folderCountBadge" class="badge badge-stopped">0</span>
             </div>
-            <div class="hint">支持目录、单程序 .exe、通配符（如 <code>app-*</code>、<code>app-*\app.exe</code>、<code>**</code>）、纯进程名（<code>app.exe</code>）或 <code>regex:</code> 正则；优先级：精确程序 &gt; 通配/进程名 &gt; 目录（深层优先）&gt; 正则。</div>
+            <div class="hint">支持目录、单程序 .exe、通配符（<code>*</code> 单层 / <code>**</code> 多层，如 <code>C:\Apps\app-*</code>）、纯进程名（<code>app.exe</code>）或 <code>regex:</code> 正则；点击 <code>exe</code> 徽章可查看具体匹配程序。</div>
           </div>
           <div class="card-header-actions">
             <button type="button" class="btn-sm collapse-btn" data-collapse-btn="folders" aria-expanded="true" title="折叠/展开" onclick="toggleSection('folders')"><span class="collapse-chevron">▾</span></button>
@@ -921,7 +1158,7 @@ window.__MAR_FAVICONS = {
           <div class="add-row">
             <button class="btn-primary" onclick="pickFolder()">+ 选择文件夹</button>
             <button class="btn-primary" onclick="pickExeFile()">+ 选择 .exe</button>
-            <input id="manualFolder" class="grow" type="text" placeholder="输入路径、通配符（如 C:\Apps\app-*）、进程名（app.exe）或 regex:正则" onkeydown="if(event.key==='Enter')addManualFolder()" />
+            <input id="manualFolder" class="grow" type="text" placeholder="输入目录、.exe、通配符路径（如 C:\Apps\app-*）、进程名或 regex:正则" onkeydown="if(event.key==='Enter')addManualFolder()" />
             <select id="defaultNewUpstream" class="policy-select" title="新添加规则默认绑定的策略"></select>
             <button onclick="addManualFolder()">添加</button>
           </div>
@@ -942,6 +1179,7 @@ window.__MAR_FAVICONS = {
                 <option value="all">全部连接</option>
                 <option value="proxy">仅看代理（非 DIRECT）</option>
               </select>
+              <button id="btnResetCols" type="button" class="btn-sm" title="恢复默认列顺序与列宽" onclick="resetConnColLayout()" style="display:none;">重置列</button>
               <button class="btn-sm" onclick="refreshConnections()">刷新</button>
             </div>
             <div id="logControls" class="card-header-extra" style="display:none;align-items:center;gap:10px;">
@@ -954,15 +1192,10 @@ window.__MAR_FAVICONS = {
         <div class="card-body">
           <div id="panelConn">
             <div class="table-wrap">
-              <table>
+              <table class="conn-table">
+                <colgroup id="connColGroup"></colgroup>
                 <thead>
-                  <tr>
-                    <th class="sortable" data-sort="process" aria-sort="none" onclick="toggleConnSort('process')">进程路径<span class="sort-ind">⇅</span></th>
-                    <th class="sortable" data-sort="dst" aria-sort="none" onclick="toggleConnSort('dst')">目标地址<span class="sort-ind">⇅</span></th>
-                    <th class="sortable" data-sort="network" aria-sort="none" onclick="toggleConnSort('network')">协议<span class="sort-ind">⇅</span></th>
-                    <th class="sortable" data-sort="policy" aria-sort="none" onclick="toggleConnSort('policy')">策略<span class="sort-ind">⇅</span></th>
-                    <th class="sortable" data-sort="traffic" aria-sort="none" onclick="toggleConnSort('traffic')">流量 (↑/↓)<span class="sort-ind">⇅</span></th>
-                  </tr>
+                  <tr id="connHeadRow"></tr>
                 </thead>
                 <tbody id="connBody">
                   <tr><td class="empty-cell" colspan="5" style="text-align:center;color:var(--muted);padding:20px;">内核未运行或暂无活跃连接</td></tr>
@@ -978,6 +1211,23 @@ window.__MAR_FAVICONS = {
       </section>
     </div>
   </main>
+</div>
+
+<div id="exeModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this)closeExeModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exeModalTitle">
+    <div class="modal-head">
+      <div style="min-width:0;flex:1;">
+        <h3 id="exeModalTitle">已匹配的应用程序</h3>
+        <div id="exeModalPath" class="modal-path"></div>
+      </div>
+      <button type="button" class="btn-sm modal-close" aria-label="关闭" onclick="closeExeModal()">×</button>
+    </div>
+    <div class="modal-toolbar">
+      <div id="exeModalMeta" class="modal-meta"></div>
+      <input id="exeModalSearch" type="text" placeholder="搜索程序名或路径..." oninput="renderExeModalList()" />
+    </div>
+    <div id="exeModalBody" class="modal-body"></div>
+  </div>
 </div>
 
 <div id="toast" class="toast"></div>
@@ -1201,6 +1451,46 @@ function renderHeader() {
 
   document.getElementById('btnStart').style.display = running ? 'none' : '';
   document.getElementById('btnStop').style.display = running ? '' : 'none';
+
+  const bootCb = document.getElementById('bootAutoStart');
+  const bootLbl = document.getElementById('bootAutoStartLabel');
+  if (bootCb) {
+    bootCb.checked = !!state.autoStartOnBoot;
+    bootCb.disabled = !state.isAdmin;
+  }
+  if (bootLbl) {
+    bootLbl.classList.toggle('disabled', !state.isAdmin);
+    bootLbl.title = state.isAdmin
+      ? 'Windows 登录时以管理员权限静默启动到托盘（免 UAC 弹窗、不自动弹浏览器）'
+      : '设置免 UAC 开机自启需要管理员权限，请以管理员身份运行本程序';
+  }
+}
+
+let bootAutoStartBusy = false;
+
+async function toggleBootAutoStart(enabled) {
+  const bootCb = document.getElementById('bootAutoStart');
+  if (bootAutoStartBusy) return;
+  bootAutoStartBusy = true;
+  if (bootCb) bootCb.disabled = true;
+  try {
+    const { data } = await api('/api/autostart', {
+      method: 'POST',
+      body: JSON.stringify({ enabled: !!enabled }),
+    });
+    if (!data || !data.ok) {
+      if (state && typeof data.enabled === 'boolean') state.autoStartOnBoot = data.enabled;
+      if (bootCb) bootCb.checked = !!(state && state.autoStartOnBoot);
+      showToast((data && data.error) || '设置开机自启失败', 'err');
+    } else {
+      if (state) state.autoStartOnBoot = !!data.enabled;
+      if (bootCb) bootCb.checked = !!data.enabled;
+      showToast(data.enabled ? '已开启开机自启（免 UAC 静默启动到托盘）' : '已关闭开机自启');
+    }
+  } finally {
+    bootAutoStartBusy = false;
+    if (bootCb) bootCb.disabled = !(state && state.isAdmin);
+  }
 }
 
 function renderBanners() {
@@ -1712,7 +2002,7 @@ function renderFolders() {
   }
 
   if (folders.length === 0) {
-    list.innerHTML = '<div class="empty">暂未添加规则，可选择文件夹 / .exe，或输入通配符（如 app-*）、进程名（app.exe）、regex:正则</div>';
+    list.innerHTML = '<div class="empty">暂未添加规则，点击上方按钮选择文件夹 / .exe，或手动输入通配符路径、进程名、regex:正则</div>';
     return;
   }
 
@@ -1777,8 +2067,9 @@ function renderFolders() {
 
     const st = statsMap[ruleKey(f.path)];
     const kind = (st && st.kind) || detectRuleKind(f.path);
-    const statBadge = document.createElement('span');
+    let statBadge = null;
     if (kind === 'regex') {
+      statBadge = document.createElement('span');
       if (st && st.valid === false) {
         statBadge.className = 'badge badge-warn';
         statBadge.textContent = '正则无效';
@@ -1788,36 +2079,46 @@ function renderFolders() {
         statBadge.textContent = '正则';
       }
     } else if (kind === 'process_name') {
+      statBadge = document.createElement('span');
       statBadge.className = 'badge badge-admin';
       statBadge.textContent = '进程名';
-    } else if (kind === 'wildcard_exe') {
+    } else if (kind === 'wildcard_exe' || kind === 'wildcard_folder') {
       if (st && st.exists) {
-        statBadge.className = 'badge badge-admin';
-        statBadge.textContent = `通配程序 · ${st.exeCount}${st.truncated ? '+' : ''} exe`;
+        statBadge = document.createElement('button');
+        statBadge.type = 'button';
+        statBadge.className = 'badge badge-admin badge-clickable';
+        statBadge.textContent = `通配 · ${st.exeCount}${st.truncated ? '+' : ''} exe`;
+        statBadge.title = (kind === 'wildcard_folder' && st.matchCount > 0)
+          ? `命中 ${st.matchCount} 个目录，点击查看具体匹配程序`
+          : '点击查看具体匹配程序';
+        statBadge.onclick = () => openRuleExesModal(f.path);
       } else {
+        statBadge = document.createElement('span');
         statBadge.className = 'badge badge-warn';
-        statBadge.textContent = '通配程序 · 未命中本地';
-      }
-    } else if (kind === 'wildcard_folder') {
-      if (st && st.exists) {
-        statBadge.className = 'badge badge-admin';
-        statBadge.textContent = `通配目录 · ${st.matchCount || 0} 目录 / ${st.exeCount}${st.truncated ? '+' : ''} exe`;
-      } else {
-        statBadge.className = 'badge badge-warn';
-        statBadge.textContent = '通配目录 · 未命中本地';
+        statBadge.textContent = '通配 · 未命中本地';
       }
     } else if (kind === 'exe') {
       if (st && st.exists) {
-        statBadge.className = 'badge badge-admin';
-        statBadge.textContent = '单程序';
+        statBadge = document.createElement('button');
+        statBadge.type = 'button';
+        statBadge.className = 'badge badge-admin badge-clickable';
+        statBadge.textContent = '单程序 · 1 exe';
+        statBadge.title = '点击查看程序路径';
+        statBadge.onclick = () => openRuleExesModal(f.path);
       } else {
+        statBadge = document.createElement('span');
         statBadge.className = 'badge badge-warn';
         statBadge.textContent = '文件不存在';
       }
     } else if (st && st.exists) {
-      statBadge.className = 'badge badge-stopped';
+      statBadge = document.createElement('button');
+      statBadge.type = 'button';
+      statBadge.className = 'badge badge-stopped badge-clickable';
       statBadge.textContent = `${st.exeCount}${st.truncated ? '+' : ''} exe`;
+      statBadge.title = '点击查看目录内匹配程序';
+      statBadge.onclick = () => openRuleExesModal(f.path);
     } else {
+      statBadge = document.createElement('span');
       statBadge.className = 'badge badge-warn';
       statBadge.textContent = '目录不存在';
     }
@@ -1859,6 +2160,172 @@ function renderFolders() {
     list.appendChild(row);
   });
 }
+
+let activeExeModalDetail = null;
+
+function baseNameOf(p) {
+  const s = String(p || '');
+  const idx = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+  return idx >= 0 ? s.slice(idx + 1) : s;
+}
+
+async function copyText(text, btn) {
+  const str = String(text || '');
+  let ok = false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(str);
+      ok = true;
+    } catch (e) {}
+  }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (e) {}
+  }
+  if (ok) {
+    showToast('已复制路径');
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = '已复制';
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    }
+  } else {
+    showToast('复制失败，请手动复制', 'err');
+  }
+}
+
+async function openRuleExesModal(rulePath) {
+  const modal = document.getElementById('exeModal');
+  const pathEl = document.getElementById('exeModalPath');
+  const metaEl = document.getElementById('exeModalMeta');
+  const bodyEl = document.getElementById('exeModalBody');
+  const searchEl = document.getElementById('exeModalSearch');
+  if (!modal) return;
+  activeExeModalDetail = null;
+  pathEl.textContent = rulePath;
+  metaEl.innerHTML = '';
+  searchEl.value = '';
+  bodyEl.innerHTML = '<div class="empty">正在扫描匹配的 .exe 程序...</div>';
+  modal.style.display = 'flex';
+  const { data } = await api('/api/inspect-rule', {
+    method: 'POST',
+    body: JSON.stringify({ path: rulePath }),
+  });
+  if (!data || !data.ok || !data.detail) {
+    bodyEl.innerHTML = `<div class="empty">${(data && data.error) ? data.error : '读取匹配列表失败'}</div>`;
+    return;
+  }
+  activeExeModalDetail = data.detail;
+  renderExeModalList();
+}
+
+function closeExeModal() {
+  const modal = document.getElementById('exeModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function renderExeModalList() {
+  const metaEl = document.getElementById('exeModalMeta');
+  const bodyEl = document.getElementById('exeModalBody');
+  const searchEl = document.getElementById('exeModalSearch');
+  if (!activeExeModalDetail || !metaEl || !bodyEl) return;
+  const d = activeExeModalDetail;
+  const query = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+  const allExes = Array.isArray(d.exes) ? d.exes : [];
+  const filtered = query ? allExes.filter(p => p.toLowerCase().includes(query)) : allExes;
+
+  metaEl.innerHTML = '';
+  const exeBadge = document.createElement('span');
+  exeBadge.className = 'badge badge-admin';
+  exeBadge.textContent = `共 ${d.exeCount}${d.truncated ? '+' : ''} 个 exe`;
+  metaEl.appendChild(exeBadge);
+
+  if (d.kind === 'wildcard_folder' && d.matchCount > 0) {
+    const dirBadge = document.createElement('span');
+    dirBadge.className = 'badge badge-stopped';
+    dirBadge.textContent = `命中 ${d.matchCount} 个目录`;
+    metaEl.appendChild(dirBadge);
+  }
+  if (query) {
+    const qBadge = document.createElement('span');
+    qBadge.className = 'badge badge-stopped';
+    qBadge.textContent = `筛选显示 ${filtered.length} 个`;
+    metaEl.appendChild(qBadge);
+  }
+  if (d.truncated) {
+    const tBadge = document.createElement('span');
+    tBadge.className = 'badge badge-warn';
+    tBadge.textContent = `仅展示前 ${allExes.length} 项（已截断）`;
+    metaEl.appendChild(tBadge);
+  }
+
+  bodyEl.innerHTML = '';
+  if (Array.isArray(d.matchedDirs) && d.matchedDirs.length > 0) {
+    const details = document.createElement('details');
+    details.className = 'modal-dirs-details';
+    const summary = document.createElement('summary');
+    summary.textContent = `查看命中的目录（${d.matchedDirs.length}${d.matchCount > d.matchedDirs.length ? '+' : ''} 个）`;
+    details.appendChild(summary);
+    const dirList = document.createElement('div');
+    dirList.className = 'modal-dirs-list';
+    d.matchedDirs.forEach(dir => {
+      const div = document.createElement('div');
+      div.textContent = dir;
+      dirList.appendChild(div);
+    });
+    details.appendChild(dirList);
+    bodyEl.appendChild(details);
+  }
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = query ? '没有符合搜索条件的 .exe 程序' : '当前规则未在本机命中 .exe 文件';
+    bodyEl.appendChild(empty);
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'exe-list';
+  filtered.forEach(exePath => {
+    const row = document.createElement('div');
+    row.className = 'exe-row';
+
+    const info = document.createElement('div');
+    info.className = 'exe-row-info';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'exe-row-name';
+    nameEl.textContent = baseNameOf(exePath);
+    const fullEl = document.createElement('div');
+    fullEl.className = 'exe-row-path';
+    fullEl.textContent = exePath;
+    info.appendChild(nameEl);
+    info.appendChild(fullEl);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn-sm';
+    copyBtn.textContent = '复制';
+    copyBtn.onclick = () => copyText(exePath, copyBtn);
+
+    row.appendChild(info);
+    row.appendChild(copyBtn);
+    list.appendChild(row);
+  });
+  bodyEl.appendChild(list);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeExeModal();
+});
 
 function moveFolder(idx, delta) {
   const folders = (state.settings && state.settings.folders) || [];
@@ -2140,7 +2607,267 @@ async function refreshConnections() {
   renderConnections();
 }
 
+const CONN_COL_KEY = 'mihomo_app_router_conn_cols_v1';
+const CONN_COLS = [
+  { key: 'process', label: '进程路径', minWidth: 110 },
+  { key: 'dst', label: '目标地址', minWidth: 100 },
+  { key: 'network', label: '协议', minWidth: 68 },
+  { key: 'policy', label: '策略', minWidth: 84 },
+  { key: 'traffic', label: '流量 (↑/↓)', minWidth: 96 },
+];
+const CONN_COL_MAP = Object.fromEntries(CONN_COLS.map(c => [c.key, c]));
+const DEFAULT_CONN_ORDER = CONN_COLS.map(c => c.key);
+
 let connSort = { key: '', dir: '' };
+let connColLayout = loadConnColLayout();
+let suppressNextSortClick = false;
+let isConnColInteracting = false;
+
+function loadConnColLayout() {
+  const fallback = { order: DEFAULT_CONN_ORDER.slice(), widths: {} };
+  try {
+    const raw = localStorage.getItem(CONN_COL_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    const order = [];
+    if (Array.isArray(parsed.order)) {
+      parsed.order.forEach(k => {
+        if (CONN_COL_MAP[k] && !order.includes(k)) order.push(k);
+      });
+    }
+    DEFAULT_CONN_ORDER.forEach(k => {
+      if (!order.includes(k)) order.push(k);
+    });
+    const widths = {};
+    if (parsed.widths && typeof parsed.widths === 'object') {
+      DEFAULT_CONN_ORDER.forEach(k => {
+        const w = Number(parsed.widths[k]);
+        if (Number.isFinite(w) && w >= 68 && w <= 1200) widths[k] = Math.round(w);
+      });
+    }
+    return { order, widths };
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function saveConnColLayout() {
+  try { localStorage.setItem(CONN_COL_KEY, JSON.stringify(connColLayout)); } catch (e) {}
+  updateResetColsBtn();
+}
+
+function isConnColLayoutCustomized() {
+  const orderChanged = connColLayout.order.some((k, i) => k !== DEFAULT_CONN_ORDER[i]);
+  const hasWidths = Object.keys(connColLayout.widths || {}).length > 0;
+  return orderChanged || hasWidths;
+}
+
+function updateResetColsBtn() {
+  const btn = document.getElementById('btnResetCols');
+  if (btn) btn.style.display = isConnColLayoutCustomized() ? '' : 'none';
+}
+
+function resetConnColLayout() {
+  connColLayout = { order: DEFAULT_CONN_ORDER.slice(), widths: {} };
+  saveConnColLayout();
+  renderConnTableSchema();
+  renderConnections();
+  showToast('已恢复默认列顺序与列宽');
+}
+
+function applyConnColWidthsToDOM() {
+  const table = document.querySelector('#panelConn table.conn-table');
+  const colGroup = document.getElementById('connColGroup');
+  if (!table || !colGroup) return;
+  const hasWidths = Object.keys(connColLayout.widths || {}).length > 0;
+  table.classList.toggle('has-col-widths', hasWidths);
+  colGroup.innerHTML = '';
+  connColLayout.order.forEach(key => {
+    const col = document.createElement('col');
+    col.setAttribute('data-col', key);
+    const w = connColLayout.widths && connColLayout.widths[key];
+    if (hasWidths && w) col.style.width = `${w}px`;
+    colGroup.appendChild(col);
+  });
+  if (hasWidths) {
+    let total = 0;
+    connColLayout.order.forEach(k => {
+      total += (connColLayout.widths[k] || CONN_COL_MAP[k].minWidth);
+    });
+    table.style.width = `${Math.max(total, 360)}px`;
+  } else {
+    table.style.width = '';
+  }
+}
+
+function renderConnTableSchema() {
+  const headRow = document.getElementById('connHeadRow');
+  if (!headRow) return;
+  applyConnColWidthsToDOM();
+  headRow.innerHTML = '';
+  connColLayout.order.forEach(key => {
+    const def = CONN_COL_MAP[key];
+    const th = document.createElement('th');
+    th.className = 'sortable conn-th';
+    th.setAttribute('data-sort', key);
+    th.setAttribute('data-col', key);
+    th.setAttribute('aria-sort', 'none');
+    th.title = '点击排序，按住左右拖动调整列顺序';
+
+    const lbl = document.createElement('span');
+    lbl.textContent = def.label;
+    const ind = document.createElement('span');
+    ind.className = 'sort-ind';
+    ind.textContent = '⇅';
+    th.appendChild(lbl);
+    th.appendChild(ind);
+
+    const resizer = document.createElement('span');
+    resizer.className = 'col-resizer';
+    resizer.title = '左右拖动调整列宽（双击重置该列）';
+    resizer.addEventListener('pointerdown', e => startConnColResize(e, key, th, resizer));
+    resizer.addEventListener('click', e => e.stopPropagation());
+    resizer.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      if (connColLayout.widths && connColLayout.widths[key]) {
+        delete connColLayout.widths[key];
+        saveConnColLayout();
+        applyConnColWidthsToDOM();
+      }
+    });
+    th.appendChild(resizer);
+
+    th.addEventListener('pointerdown', e => startConnColDrag(e, key, th));
+    th.addEventListener('click', e => {
+      if (suppressNextSortClick) {
+        suppressNextSortClick = false;
+        e.preventDefault();
+        return;
+      }
+      toggleConnSort(key);
+    });
+    headRow.appendChild(th);
+  });
+  updateConnSortHeaders();
+  updateResetColsBtn();
+}
+
+function startConnColResize(e, key, th, resizer) {
+  if (e.button !== 0 || window.matchMedia('(max-width: 820px)').matches) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  const headRow = document.getElementById('connHeadRow');
+  if (!headRow) return;
+  // Seed all column widths on first resize so table-layout: fixed stays stable.
+  Array.from(headRow.children).forEach(el => {
+    const ck = el.getAttribute('data-col');
+    if (ck && !connColLayout.widths[ck]) {
+      connColLayout.widths[ck] = Math.max(CONN_COL_MAP[ck].minWidth, Math.round(el.getBoundingClientRect().width));
+    }
+  });
+  applyConnColWidthsToDOM();
+
+  const startX = e.clientX;
+  const startW = connColLayout.widths[key] || Math.round(th.getBoundingClientRect().width);
+  const minW = CONN_COL_MAP[key].minWidth;
+  isConnColInteracting = true;
+  resizer.classList.add('active');
+  document.body.classList.add('is-col-resizing');
+
+  const onMove = ev => {
+    const nextW = Math.max(minW, Math.min(1200, Math.round(startW + (ev.clientX - startX))));
+    connColLayout.widths[key] = nextW;
+    applyConnColWidthsToDOM();
+  };
+  const onEnd = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    resizer.classList.remove('active');
+    document.body.classList.remove('is-col-resizing');
+    isConnColInteracting = false;
+    suppressNextSortClick = true;
+    setTimeout(() => { suppressNextSortClick = false; }, 120);
+    saveConnColLayout();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+}
+
+function startConnColDrag(e, key, th) {
+  if (e.button !== 0 || window.matchMedia('(max-width: 820px)').matches) return;
+  if (e.target && e.target.classList && e.target.classList.contains('col-resizer')) return;
+  const headRow = document.getElementById('connHeadRow');
+  if (!headRow) return;
+
+  const startX = e.clientX;
+  const rect = th.getBoundingClientRect();
+  const offsetX = e.clientX - rect.left;
+  let dragging = false;
+  let ghost = null;
+  let curIdx = connColLayout.order.indexOf(key);
+  const origIdx = curIdx;
+
+  const onMove = ev => {
+    if (!dragging) {
+      if (Math.abs(ev.clientX - startX) < 6) return;
+      dragging = true;
+      isConnColInteracting = true;
+      th.classList.add('col-drag-source');
+      document.body.classList.add('is-col-dragging');
+      ghost = document.createElement('div');
+      ghost.className = 'col-drag-ghost';
+      ghost.textContent = CONN_COL_MAP[key].label;
+      ghost.style.top = rect.top + 'px';
+      ghost.style.left = rect.left + 'px';
+      document.body.appendChild(ghost);
+    }
+    ghost.style.left = (ev.clientX - offsetX) + 'px';
+
+    const others = Array.from(headRow.children).filter(c => c !== th);
+    let targetIdx = 0;
+    for (let i = 0; i < others.length; i++) {
+      const r = others[i].getBoundingClientRect();
+      if (r.left + r.width / 2 < ev.clientX) {
+        targetIdx = i + 1;
+      } else {
+        break;
+      }
+    }
+    if (targetIdx !== curIdx) {
+      const [moved] = connColLayout.order.splice(curIdx, 1);
+      connColLayout.order.splice(targetIdx, 0, moved);
+      curIdx = targetIdx;
+      headRow.insertBefore(th, others[targetIdx] || null);
+      applyConnColWidthsToDOM();
+      renderConnections();
+    }
+  };
+
+  const onEnd = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    if (dragging) {
+      if (ghost) ghost.remove();
+      th.classList.remove('col-drag-source');
+      document.body.classList.remove('is-col-dragging');
+      isConnColInteracting = false;
+      suppressNextSortClick = true;
+      setTimeout(() => { suppressNextSortClick = false; }, 120);
+      if (curIdx !== origIdx) {
+        saveConnColLayout();
+      }
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+}
 
 function toggleConnSort(key) {
   const natural = key === 'traffic' ? 'desc' : 'asc';
@@ -2210,6 +2937,74 @@ function sortConnections(list) {
     .map(x => x.item);
 }
 
+function buildConnCell(c, key) {
+  const m = c.metadata || {};
+  const procPath = m.processPath || m.process || '';
+  const host = m.host || m.destinationIP || '';
+  const dst = m.destinationPort ? `${host}:${m.destinationPort}` : host;
+  const netProto = (m.network || '').toUpperCase();
+  const ch = c.chains || [];
+  const chains = ch.join(' → ') || '-';
+  const isReject = ch.includes('REJECT');
+  const isDirect = ch.length === 0 || ch.includes('DIRECT');
+
+  const td = document.createElement('td');
+  if (key === 'process') {
+    td.setAttribute('data-label', '进程路径');
+    const wrap = document.createElement('div');
+    wrap.className = 'proc-cell';
+    const txt = document.createElement('span');
+    txt.className = 'mono proc-text';
+    txt.textContent = procPath || '(未知进程)';
+    if (procPath) txt.title = procPath;
+    wrap.appendChild(txt);
+    const dir = dirOf(m.processPath);
+    if (m.processPath && !isProcessCovered(m.processPath)) {
+      if (dir) {
+        const btnDir = document.createElement('button');
+        btnDir.className = 'btn-sm';
+        btnDir.textContent = '+ 加入此目录';
+        btnDir.onclick = () => addFolderPath(dir);
+        wrap.appendChild(btnDir);
+      }
+      if (isExePath(m.processPath)) {
+        const btnExe = document.createElement('button');
+        btnExe.className = 'btn-sm';
+        btnExe.textContent = '+ 仅此程序';
+        btnExe.onclick = () => addFolderPath(m.processPath);
+        wrap.appendChild(btnExe);
+      }
+    }
+    td.appendChild(wrap);
+    return td;
+  }
+  if (key === 'dst') {
+    td.setAttribute('data-label', '目标地址');
+    td.className = 'mono';
+    td.textContent = dst || '-';
+    if (dst) td.title = dst;
+    return td;
+  }
+  if (key === 'network') {
+    td.setAttribute('data-label', '协议');
+    td.textContent = netProto || '-';
+    return td;
+  }
+  if (key === 'policy') {
+    td.setAttribute('data-label', '策略');
+    td.className = isReject ? 'policy-reject' : (isDirect ? 'policy-direct' : 'policy-proxy');
+    td.textContent = chains;
+    if (chains && chains !== '-') td.title = chains;
+    return td;
+  }
+  td.setAttribute('data-label', '流量 (↑/↓)');
+  td.className = 'mono';
+  const traffic = `${fmtBytes(c.upload)} / ${fmtBytes(c.download)}`;
+  td.textContent = traffic;
+  td.title = traffic;
+  return td;
+}
+
 function renderConnections() {
   const tbody = document.getElementById('connBody');
   const filter = document.getElementById('connFilter').value || 'all';
@@ -2229,75 +3024,16 @@ function renderConnections() {
     const msg = (!state || !state.core || !state.core.running)
       ? '内核未运行'
       : (filter !== 'all' ? '暂无匹配该筛选条件的连接' : '暂无活跃连接');
-    tbody.innerHTML = `<tr><td class="empty-cell" colspan="5" style="text-align:center;color:var(--muted);padding:20px;">${msg}</td></tr>`;
+    tbody.innerHTML = `<tr><td class="empty-cell" colspan="${connColLayout.order.length}" style="text-align:center;color:var(--muted);padding:20px;">${msg}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = '';
   list.slice(0, 100).forEach(c => {
-    const m = c.metadata || {};
-    const procPath = m.processPath || m.process || '';
-    const host = m.host || m.destinationIP || '';
-    const dst = m.destinationPort ? `${host}:${m.destinationPort}` : host;
-    const netProto = (m.network || '').toUpperCase();
-    const ch = c.chains || [];
-    const chains = ch.join(' → ') || '-';
-    const isReject = ch.includes('REJECT');
-    const isDirect = ch.length === 0 || ch.includes('DIRECT');
-
     const tr = document.createElement('tr');
-
-    const tdProc = document.createElement('td');
-    tdProc.setAttribute('data-label', '进程路径');
-    const wrap = document.createElement('div');
-    wrap.className = 'proc-cell';
-    const txt = document.createElement('span');
-    txt.className = 'mono';
-    txt.textContent = procPath || '(未知进程)';
-    wrap.appendChild(txt);
-    const dir = dirOf(m.processPath);
-    if (m.processPath && !isProcessCovered(m.processPath)) {
-      if (dir) {
-        const btnDir = document.createElement('button');
-        btnDir.className = 'btn-sm';
-        btnDir.textContent = '+ 加入此目录';
-        btnDir.onclick = () => addFolderPath(dir);
-        wrap.appendChild(btnDir);
-      }
-      if (isExePath(m.processPath)) {
-        const btnExe = document.createElement('button');
-        btnExe.className = 'btn-sm';
-        btnExe.textContent = '+ 仅此程序';
-        btnExe.onclick = () => addFolderPath(m.processPath);
-        wrap.appendChild(btnExe);
-      }
-    }
-    tdProc.appendChild(wrap);
-
-    const tdDst = document.createElement('td');
-    tdDst.setAttribute('data-label', '目标地址');
-    tdDst.className = 'mono';
-    tdDst.textContent = dst || '-';
-
-    const tdNet = document.createElement('td');
-    tdNet.setAttribute('data-label', '协议');
-    tdNet.textContent = netProto || '-';
-
-    const tdPol = document.createElement('td');
-    tdPol.setAttribute('data-label', '策略');
-    tdPol.className = isReject ? 'policy-reject' : (isDirect ? 'policy-direct' : 'policy-proxy');
-    tdPol.textContent = chains;
-
-    const tdTraffic = document.createElement('td');
-    tdTraffic.setAttribute('data-label', '流量 (↑/↓)');
-    tdTraffic.className = 'mono';
-    tdTraffic.textContent = `${fmtBytes(c.upload)} / ${fmtBytes(c.download)}`;
-
-    tr.appendChild(tdProc);
-    tr.appendChild(tdDst);
-    tr.appendChild(tdNet);
-    tr.appendChild(tdPol);
-    tr.appendChild(tdTraffic);
+    connColLayout.order.forEach(key => {
+      tr.appendChild(buildConnCell(c, key));
+    });
     tbody.appendChild(tr);
   });
 }
@@ -2334,12 +3070,13 @@ async function refreshLogs() {
     applyTheme('system');
   }
   restoreCollapsedSections();
+  renderConnTableSchema();
   await loadState();
   refreshConnections();
   setInterval(async () => {
     if (document.hidden) return;
     if (activeTab === 'conn') {
-      await refreshConnections();
+      if (!isConnColInteracting) await refreshConnections();
     } else {
       await refreshLogs();
     }

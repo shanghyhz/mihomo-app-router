@@ -52,6 +52,8 @@ func (ws *WebServer) Handler() http.Handler {
 	mux.HandleFunc("/api/settings", ws.handleSettings)
 	mux.HandleFunc("/api/pick-folder", ws.handlePickFolder)
 	mux.HandleFunc("/api/pick-file", ws.handlePickFile)
+	mux.HandleFunc("/api/inspect-rule", ws.handleInspectRule)
+	mux.HandleFunc("/api/autostart", ws.handleAutoStart)
 	mux.HandleFunc("/api/core/start", ws.handleCoreStart)
 	mux.HandleFunc("/api/core/stop", ws.handleCoreStop)
 	mux.HandleFunc("/api/core/restart", ws.handleCoreRestart)
@@ -122,6 +124,7 @@ func (ws *WebServer) handleState(w http.ResponseWriter, r *http.Request) {
 		"uiPort":             activePort,
 		"launcherConfigFile":   `config\launcher.ini`,
 		"builtinFakeIPFilters": BuiltinFakeIPFilters(),
+		"autoStartOnBoot":      IsAutoStartEnabled(),
 	})
 }
 
@@ -220,6 +223,52 @@ func (ws *WebServer) handlePickFile(w http.ResponseWriter, r *http.Request) {
 		"canceled": false,
 		"path":     path,
 		"stat":     InspectFolder(path),
+	})
+}
+
+func (ws *WebServer) handleInspectRule(w http.ResponseWriter, r *http.Request) {
+	if !ws.requirePOST(w, r) {
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求参数无效: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.Path) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "规则路径不能为空"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"detail": InspectRuleExes(req.Path, 300),
+	})
+}
+
+func (ws *WebServer) handleAutoStart(w http.ResponseWriter, r *http.Request) {
+	if !ws.requirePOST(w, r) {
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求参数无效: " + err.Error()})
+		return
+	}
+	if err := SetAutoStartEnabled(req.Enabled); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"ok":      false,
+			"error":   err.Error(),
+			"enabled": IsAutoStartEnabled(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"enabled": IsAutoStartEnabled(),
 	})
 }
 

@@ -58,6 +58,20 @@ type FolderStat struct {
 	Error      string   `json:"error,omitempty"`
 }
 
+// RuleExeDetails holds matched executable paths for inspecting a rule in the UI.
+type RuleExeDetails struct {
+	Path        string   `json:"path"`
+	Kind        RuleKind `json:"kind"`
+	Exists      bool     `json:"exists"`
+	Valid       bool     `json:"valid"`
+	Error       string   `json:"error,omitempty"`
+	MatchCount  int      `json:"matchCount,omitempty"`
+	ExeCount    int      `json:"exeCount"`
+	Exes        []string `json:"exes"`
+	MatchedDirs []string `json:"matchedDirs,omitempty"`
+	Truncated   bool     `json:"truncated"`
+}
+
 // Settings holds persisted application preferences (settings.json).
 type Settings struct {
 	Upstreams     []UpstreamConfig `json:"upstreams"`
@@ -954,13 +968,24 @@ func splitPathSegments(clean string) []string {
 	return parts
 }
 
-func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
+func sortStringsCaseInsensitive(items []string) {
+	sort.Slice(items, func(i, j int) bool {
+		li := strings.ToLower(items[i])
+		lj := strings.ToLower(items[j])
+		if li != lj {
+			return li < lj
+		}
+		return items[i] < items[j]
+	})
+}
+
+func inspectWildcardRuleDetail(norm string, kind RuleKind, maxExes int) RuleExeDetails {
 	isExe := kind == RuleKindWildcardExe
-	stat := FolderStat{
-		Path:   norm,
-		Kind:   kind,
-		IsFile: isExe,
-		Valid:  true,
+	detail := RuleExeDetails{
+		Path:  norm,
+		Kind:  kind,
+		Valid: true,
+		Exes:  []string{},
 	}
 	parts := splitPathSegments(norm)
 	if !isExe {
@@ -969,7 +994,7 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 		}
 	}
 	if len(parts) == 0 {
-		return stat
+		return detail
 	}
 
 	prefixLen := 0
@@ -983,7 +1008,7 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 		prefixLen++
 	}
 	if prefixLen == 0 {
-		return stat
+		return detail
 	}
 
 	baseDir := strings.Join(parts[:prefixLen], `\`)
@@ -992,22 +1017,22 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 	}
 	info, err := os.Stat(baseDir)
 	if err != nil || !info.IsDir() {
-		return stat
+		return detail
 	}
 
 	exactRe, err := regexp.Compile(WildcardToProcessPathRegex(norm, true))
 	if err != nil {
-		stat.Valid = false
-		stat.Error = err.Error()
-		return stat
+		detail.Valid = false
+		detail.Error = err.Error()
+		return detail
 	}
 	var folderFilesRe *regexp.Regexp
 	if !isExe {
 		folderFilesRe, err = regexp.Compile(WildcardToProcessPathRegex(norm, false))
 		if err != nil {
-			stat.Valid = false
-			stat.Error = err.Error()
-			return stat
+			detail.Valid = false
+			detail.Error = err.Error()
+			return detail
 		}
 	}
 
@@ -1025,6 +1050,7 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 	}
 
 	const maxVisited = 5000
+	const maxMatchedDirs = 50
 	visited := 0
 	stopWalk := errors.New("limit reached")
 	baseNorm := strings.TrimRight(baseDir, `\/`)
@@ -1035,7 +1061,7 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 		}
 		visited++
 		if visited > maxVisited {
-			stat.Truncated = true
+			detail.Truncated = true
 			return stopWalk
 		}
 
@@ -1060,27 +1086,133 @@ func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
 				}
 			}
 			if !isExe && exactRe.MatchString(p) {
-				stat.MatchCount++
+				detail.MatchCount++
+				if maxExes > 0 && len(detail.MatchedDirs) < maxMatchedDirs {
+					detail.MatchedDirs = append(detail.MatchedDirs, p)
+				}
 			}
 			return nil
 		}
 
 		if isExe {
 			if exactRe.MatchString(p) {
-				stat.MatchCount++
-				stat.ExeCount++
+				detail.MatchCount++
+				detail.ExeCount++
+				if maxExes > 0 && len(detail.Exes) < maxExes {
+					detail.Exes = append(detail.Exes, p)
+				}
 			}
 			return nil
 		}
 
 		if strings.EqualFold(filepath.Ext(d.Name()), ".exe") && folderFilesRe.MatchString(p) {
-			stat.ExeCount++
+			detail.ExeCount++
+			if maxExes > 0 && len(detail.Exes) < maxExes {
+				detail.Exes = append(detail.Exes, p)
+			}
 		}
 		return nil
 	})
 
-	stat.Exists = stat.MatchCount > 0
-	return stat
+	if maxExes > 0 && detail.ExeCount > len(detail.Exes) {
+		detail.Truncated = true
+	}
+	if len(detail.Exes) > 1 {
+		sortStringsCaseInsensitive(detail.Exes)
+	}
+	if len(detail.MatchedDirs) > 1 {
+		sortStringsCaseInsensitive(detail.MatchedDirs)
+	}
+	detail.Exists = detail.MatchCount > 0
+	return detail
+}
+
+func inspectWildcardRule(norm string, kind RuleKind) FolderStat {
+	d := inspectWildcardRuleDetail(norm, kind, 0)
+	return FolderStat{
+		Path:       d.Path,
+		Kind:       d.Kind,
+		Exists:     d.Exists,
+		IsFile:     kind == RuleKindWildcardExe,
+		MatchCount: d.MatchCount,
+		ExeCount:   d.ExeCount,
+		Truncated:  d.Truncated,
+		Valid:      d.Valid,
+		Error:      d.Error,
+	}
+}
+
+// InspectRuleExes lists matched executable paths for a folder, single .exe, wildcard, process name, or regex rule.
+func InspectRuleExes(raw string, maxExes int) RuleExeDetails {
+	if maxExes <= 0 {
+		maxExes = 300
+	}
+	norm := NormalizeRulePath(raw)
+	kind := ClassifyRulePath(norm)
+	detail := RuleExeDetails{
+		Path:  norm,
+		Kind:  kind,
+		Valid: true,
+		Exes:  []string{},
+	}
+
+	switch kind {
+	case RuleKindRegex:
+		if err := ValidateRegexRule(norm); err != nil {
+			detail.Valid = false
+			detail.Error = err.Error()
+			return detail
+		}
+		detail.Exists = true
+		return detail
+	case RuleKindProcessName:
+		detail.Exists = true
+		return detail
+	case RuleKindExe:
+		info, err := os.Stat(norm)
+		if err == nil && !info.IsDir() {
+			detail.Exists = true
+			detail.ExeCount = 1
+			detail.Exes = []string{norm}
+		}
+		return detail
+	case RuleKindWildcardExe, RuleKindWildcardFolder:
+		return inspectWildcardRuleDetail(norm, kind, maxExes)
+	}
+
+	info, err := os.Stat(norm)
+	if err != nil || !info.IsDir() {
+		return detail
+	}
+	detail.Exists = true
+
+	const maxVisited = 5000
+	visited := 0
+	stopWalk := errors.New("limit reached")
+	_ = filepath.WalkDir(norm, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		visited++
+		if visited > maxVisited {
+			detail.Truncated = true
+			return stopWalk
+		}
+		if !d.IsDir() && strings.EqualFold(filepath.Ext(d.Name()), ".exe") {
+			detail.ExeCount++
+			if len(detail.Exes) < maxExes {
+				detail.Exes = append(detail.Exes, p)
+			}
+		}
+		return nil
+	})
+	if detail.ExeCount > len(detail.Exes) {
+		detail.Truncated = true
+	}
+	if len(detail.Exes) > 1 {
+		sortStringsCaseInsensitive(detail.Exes)
+	}
+	return detail
 }
 
 // InspectFolder checks whether a folder, single .exe, wildcard, process name, or regex rule is valid and matches local paths.

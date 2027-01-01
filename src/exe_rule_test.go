@@ -549,3 +549,168 @@ func TestFakeIPStoreAndCustomFilterYAML(t *testing.T) {
 func TestFlushDNSCacheNoPanic(t *testing.T) {
 	_ = FlushDNSCache()
 }
+
+func TestInspectRuleExesAndAPI(t *testing.T) {
+	tmp := t.TempDir()
+	v1 := filepath.Join(tmp, "app-1.0")
+	v2 := filepath.Join(tmp, "app-2.0")
+	for _, d := range []string{v1, v2} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := []string{
+		filepath.Join(v1, "Alpha.exe"),
+		filepath.Join(v1, "Beta.exe"),
+		filepath.Join(v2, "Alpha.exe"),
+		filepath.Join(v2, "notes.txt"),
+	}
+	for _, f := range files {
+		if err := os.WriteFile(f, []byte("stub"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Regular folder
+	dFolder := InspectRuleExes(v1, 10)
+	if !dFolder.Exists || !dFolder.Valid || dFolder.ExeCount != 2 || len(dFolder.Exes) != 2 || dFolder.Truncated {
+		t.Fatalf("unexpected folder detail: %+v", dFolder)
+	}
+	// Truncation check
+	dTrunc := InspectRuleExes(v1, 1)
+	if !dTrunc.Truncated || dTrunc.ExeCount != 2 || len(dTrunc.Exes) != 1 {
+		t.Fatalf("expected truncated folder detail, got: %+v", dTrunc)
+	}
+	// Single exe
+	single := filepath.Join(v1, "Alpha.exe")
+	dExe := InspectRuleExes(single, 10)
+	if dExe.Kind != RuleKindExe || !dExe.Exists || dExe.ExeCount != 1 || len(dExe.Exes) != 1 || dExe.Exes[0] != single {
+		t.Fatalf("unexpected single exe detail: %+v", dExe)
+	}
+	// Wildcard folder
+	dWildFolder := InspectRuleExes(filepath.Join(tmp, "app-*"), 10)
+	if dWildFolder.Kind != RuleKindWildcardFolder || !dWildFolder.Exists || dWildFolder.MatchCount != 2 || dWildFolder.ExeCount != 3 || len(dWildFolder.Exes) != 3 || len(dWildFolder.MatchedDirs) != 2 {
+		t.Fatalf("unexpected wildcard folder detail: %+v", dWildFolder)
+	}
+	// Wildcard exe
+	dWildExe := InspectRuleExes(filepath.Join(tmp, "app-*", "Alpha.exe"), 10)
+	if dWildExe.Kind != RuleKindWildcardExe || !dWildExe.Exists || dWildExe.MatchCount != 2 || dWildExe.ExeCount != 2 || len(dWildExe.Exes) != 2 {
+		t.Fatalf("unexpected wildcard exe detail: %+v", dWildExe)
+	}
+	// Process name & regex
+	dProc := InspectRuleExes("Alpha.exe", 10)
+	if dProc.Kind != RuleKindProcessName || !dProc.Valid || dProc.Exes == nil {
+		t.Fatalf("unexpected process name detail: %+v", dProc)
+	}
+	dRxBad := InspectRuleExes("regex:[bad", 10)
+	if dRxBad.Kind != RuleKindRegex || dRxBad.Valid || dRxBad.Error == "" {
+		t.Fatalf("unexpected bad regex detail: %+v", dRxBad)
+	}
+
+	// HTTP endpoint checks
+	core := NewCoreManager(tmp, nil)
+	ws := NewWebServer(tmp, filepath.Join(tmp, "settings.json"), DefaultSettings(), core)
+	h := ws.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/inspect-rule", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/inspect-rule = %d, want 405", rec.Code)
+	}
+
+	badReq := httptest.NewRequest(http.MethodPost, "/api/inspect-rule", bytes.NewBufferString(`{"path":"C:\\"}`))
+	badReq.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, badReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST /api/inspect-rule = %d, want 403", rec.Code)
+	}
+
+	reqBody, _ := json.Marshal(map[string]string{"path": filepath.Join(tmp, "app-*")})
+	okReq := httptest.NewRequest(http.MethodPost, "/api/inspect-rule", bytes.NewReader(reqBody))
+	okReq.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, okReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/inspect-rule = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK     bool           `json:"ok"`
+		Detail RuleExeDetails `json:"detail"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK || len(resp.Detail.Exes) != 3 {
+		t.Fatalf("unexpected inspect-rule response: err=%v resp=%+v", err, resp)
+	}
+}
+
+func TestAutoStartTaskXMLAndAPI(t *testing.T) {
+	exe := `C:\Program Files\My & App\mihomo-app-router.exe`
+	dir := `C:\Program Files\My & App`
+	sid := `S-1-5-21-123456-7890`
+
+	xmlStr := buildAutoStartTaskXML(exe, dir, sid)
+	mustContain := []string{
+		`encoding="UTF-16"`,
+		`My &amp; App\mihomo-app-router.exe`,
+		`<Arguments>--no-browser</Arguments>`,
+		`<RunLevel>HighestAvailable</RunLevel>`,
+		`<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>`,
+		`<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`,
+		`<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
+		`<UserId>S-1-5-21-123456-7890</UserId>`,
+	}
+	for _, want := range mustContain {
+		if !strings.Contains(xmlStr, want) {
+			t.Fatalf("task XML missing %q:\n%s", want, xmlStr)
+		}
+	}
+
+	encoded := encodeUTF16LEWithBOM(xmlStr)
+	if len(encoded) < 4 || encoded[0] != 0xFF || encoded[1] != 0xFE {
+		t.Fatalf("expected UTF-16LE BOM, got %x", encoded[:min(4, len(encoded))])
+	}
+	decoded := decodeMaybeUTF16(encoded)
+	if decoded != xmlStr {
+		t.Fatalf("UTF-16 round-trip mismatch")
+	}
+	if !parseTaskSettingsEnabled(decoded) {
+		t.Fatalf("expected parseTaskSettingsEnabled to return true")
+	}
+	disabledXML := strings.Replace(decoded, "<Enabled>true</Enabled>\r\n    <ExecutionTimeLimit>", "<Enabled>false</Enabled>\r\n    <ExecutionTimeLimit>", 1)
+	if parseTaskSettingsEnabled(disabledXML) {
+		t.Fatalf("expected parseTaskSettingsEnabled to return false for disabled task")
+	}
+
+	// HTTP endpoint checks (never invokes schtasks /Create or /Delete)
+	tmp := t.TempDir()
+	core := NewCoreManager(tmp, nil)
+	ws := NewWebServer(tmp, filepath.Join(tmp, "settings.json"), DefaultSettings(), core)
+	h := ws.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/autostart", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/autostart = %d, want 405", rec.Code)
+	}
+
+	badReq := httptest.NewRequest(http.MethodPost, "/api/autostart", bytes.NewBufferString(`{"enabled":true}`))
+	badReq.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, badReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST /api/autostart = %d, want 403", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/state", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state = %d", rec.Code)
+	}
+	var st map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st["autoStartOnBoot"]; !ok {
+		t.Fatalf("GET /api/state missing autoStartOnBoot key: %s", rec.Body.String())
+	}
+}
