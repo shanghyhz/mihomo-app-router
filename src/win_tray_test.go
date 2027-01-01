@@ -5,6 +5,7 @@ package main
 import (
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -156,5 +157,62 @@ func TestThemeHelpers(t *testing.T) {
 	other, _ := syscall.UTF16PtrFromString("Environment")
 	if isThemeSettingChange(uintptr(unsafe.Pointer(other))) {
 		t.Error("expected Environment NOT to trigger theme check")
+	}
+}
+
+func TestTrayOpenUIDebounce(t *testing.T) {
+	app := &TrayApp{openCooldown: 800 * time.Millisecond}
+	t0 := time.Now()
+	if !app.shouldTriggerOpenUI(t0) {
+		t.Fatal("first click should trigger OpenUI")
+	}
+	// Simulated double-click sequence: WM_LBUTTONDBLCLK and second WM_LBUTTONUP
+	if app.shouldTriggerOpenUI(t0.Add(120 * time.Millisecond)) {
+		t.Fatal("WM_LBUTTONDBLCLK within cooldown should be suppressed")
+	}
+	if app.shouldTriggerOpenUI(t0.Add(300 * time.Millisecond)) {
+		t.Fatal("second WM_LBUTTONUP within cooldown should be suppressed")
+	}
+	if !app.shouldTriggerOpenUI(t0.Add(850 * time.Millisecond)) {
+		t.Fatal("click after cooldown should trigger OpenUI again")
+	}
+
+	cd := trayOpenCooldown()
+	if cd < 600*time.Millisecond || cd > 1500*time.Millisecond {
+		t.Fatalf("trayOpenCooldown() = %v, expected within [600ms, 1500ms]", cd)
+	}
+}
+
+func TestBrowserWindowMatcher(t *testing.T) {
+	if !windowTitleMatchesUI("Mihomo App Router - Google Chrome", uiWindowTitleNeedle) {
+		t.Fatal("expected Chrome title to match")
+	}
+	if !windowTitleMatchesUI("mihomo app router — Mozilla Firefox", uiWindowTitleNeedle) {
+		t.Fatal("expected Firefox title to match case-insensitively")
+	}
+	if windowTitleMatchesUI("GitHub - example", uiWindowTitleNeedle) {
+		t.Fatal("unrelated title should not match")
+	}
+
+	cases := []struct {
+		exe   string
+		cls   string
+		title string
+		want  bool
+	}{
+		{"chrome.exe", "Chrome_WidgetWin_1", "Mihomo App Router - Google Chrome", true},
+		{"msedge.exe", "Chrome_WidgetWin_1", "Mihomo App Router - Microsoft Edge", true},
+		{"firefox.exe", "MozillaWindowClass", "Mihomo App Router — Mozilla Firefox", true},
+		{"", "MozillaWindowClass", "Mihomo App Router — Mozilla Firefox", true},
+		{"", "Chrome_WidgetWin_1", "Mihomo App Router - Google Chrome", true},
+		{"explorer.exe", "CabinetWClass", "Mihomo App Router", false},
+		{"Code.exe", "Chrome_WidgetWin_1", "README.md - Mihomo App Router - Visual Studio Code", false},
+		{"notepad.exe", "Notepad", "Mihomo App Router - Notepad", false},
+		{"mihomo-app-router.exe", "MihomoAppRouterTrayWindowClass", "MihomoAppRouterTray", false},
+	}
+	for _, tc := range cases {
+		if got := isLikelyBrowserWindow(tc.exe, tc.cls, tc.title); got != tc.want {
+			t.Errorf("isLikelyBrowserWindow(%q, %q, %q) = %v, want %v", tc.exe, tc.cls, tc.title, got, tc.want)
+		}
 	}
 }

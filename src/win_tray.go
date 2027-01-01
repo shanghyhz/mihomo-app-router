@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -42,6 +43,7 @@ var (
 	procGetCursorPos           = user32.NewProc("GetCursorPos")
 	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
 	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
+	procGetDoubleClickTime     = user32.NewProc("GetDoubleClickTime")
 	procCreateIconIndirect     = user32.NewProc("CreateIconIndirect")
 	procDestroyIcon            = user32.NewProc("DestroyIcon")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
@@ -187,6 +189,47 @@ type TrayApp struct {
 	taskbarCreated   uint32
 	mu               sync.Mutex
 	closed           bool
+	lastOpenAt       time.Time
+	openCooldown     time.Duration
+}
+
+func trayOpenCooldown() time.Duration {
+	ms, _, _ := procGetDoubleClickTime.Call()
+	cd := time.Duration(ms)*time.Millisecond + 250*time.Millisecond
+	if cd < 800*time.Millisecond {
+		cd = 800 * time.Millisecond
+	}
+	if cd < 600*time.Millisecond {
+		cd = 600 * time.Millisecond
+	}
+	if cd > 1500*time.Millisecond {
+		cd = 1500 * time.Millisecond
+	}
+	return cd
+}
+
+func (t *TrayApp) shouldTriggerOpenUI(now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cd := t.openCooldown
+	if cd <= 0 {
+		cd = trayOpenCooldown()
+	}
+	if !t.lastOpenAt.IsZero() && now.Sub(t.lastOpenAt) < cd {
+		return false
+	}
+	t.lastOpenAt = now
+	return true
+}
+
+func (t *TrayApp) triggerOpenUI() {
+	if t.cb.OnOpenUI == nil {
+		return
+	}
+	if !t.shouldTriggerOpenUI(time.Now()) {
+		return
+	}
+	go t.cb.OnOpenUI()
 }
 
 var (
@@ -576,9 +619,7 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		case wmTrayCallback:
 			switch uint32(lParam) {
 			case wmLButtonUp, wmLButtonDblClk:
-				if t.cb.OnOpenUI != nil {
-					go t.cb.OnOpenUI()
-				}
+				t.triggerOpenUI()
 			case wmRButtonUp, wmContextMenu:
 				t.showMenu()
 			}
@@ -589,9 +630,7 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		case wmCommand:
 			switch uint32(wParam & 0xFFFF) {
 			case idMenuOpenUI:
-				if t.cb.OnOpenUI != nil {
-					go t.cb.OnOpenUI()
-				}
+				t.triggerOpenUI()
 			case idMenuToggle:
 				if t.cb.OnToggleCore != nil {
 					go t.cb.OnToggleCore()

@@ -73,7 +73,7 @@ func main() {
 					}
 					targetURL = fmt.Sprintf("http://127.0.0.1:%d", fallbackPort)
 				}
-				_ = OpenURL(targetURL)
+				_ = OpenOrFocusUI(targetURL)
 			}
 			_ = syscall.CloseHandle(mutexHandle)
 			return
@@ -141,7 +141,7 @@ func main() {
 	if !*noBrowser {
 		go func() {
 			time.Sleep(150 * time.Millisecond)
-			_ = OpenURL(uiURL)
+			_ = OpenOrFocusUI(uiURL)
 		}()
 	}
 
@@ -155,7 +155,7 @@ func main() {
 
 	tray = NewTrayApp(TrayCallbacks{
 		OnOpenUI: func() {
-			_ = OpenURL(uiURL)
+			_ = OpenOrFocusUI(uiURL)
 		},
 		OnToggleCore: func() {
 			if core.IsRunning() {

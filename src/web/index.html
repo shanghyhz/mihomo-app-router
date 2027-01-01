@@ -3063,18 +3063,50 @@ async function refreshLogs() {
   }
 }
 
+const uiTabId = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+let tabSuperseded = false;
+let uiTabChannel = null;
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    uiTabChannel = new BroadcastChannel('mihomo_app_router_ui_tab');
+    uiTabChannel.addEventListener('message', ev => {
+      const msg = ev && ev.data;
+      if (!msg || msg.type !== 'tab_active' || !msg.id || msg.id === uiTabId) return;
+      tabSuperseded = true;
+      if (document.hidden) {
+        try { window.close(); } catch (e) {}
+      }
+    });
+    document.addEventListener('visibilitychange', async () => {
+      if (!document.hidden && tabSuperseded) {
+        tabSuperseded = false;
+        try { uiTabChannel.postMessage({ type: 'tab_active', id: uiTabId }); } catch (e) {}
+        await loadState();
+        if (activeTab === 'conn') {
+          if (!isConnColInteracting) await refreshConnections();
+        } else {
+          await refreshLogs();
+        }
+      }
+    });
+  }
+} catch (e) {}
+
 (async function init() {
   try {
     applyTheme(localStorage.getItem(THEME_KEY) || 'system');
   } catch (e) {
     applyTheme('system');
   }
+  if (uiTabChannel) {
+    try { uiTabChannel.postMessage({ type: 'tab_active', id: uiTabId }); } catch (e) {}
+  }
   restoreCollapsedSections();
   renderConnTableSchema();
   await loadState();
   refreshConnections();
   setInterval(async () => {
-    if (document.hidden) return;
+    if (document.hidden || tabSuperseded) return;
     if (activeTab === 'conn') {
       if (!isConnColInteracting) await refreshConnections();
     } else {
